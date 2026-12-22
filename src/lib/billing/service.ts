@@ -1,12 +1,13 @@
 import "server-only";
 import crypto from "node:crypto";
-import type { InvoiceStatus, PlanTier } from "@prisma/client";
+import type { Invoice, InvoiceStatus, PlanTier, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getAppUrl } from "@/lib/request";
 import { recordAudit, AuditAction } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { paymentReceiptEmail } from "@/lib/email/templates";
 import { PLANS, formatIdr } from "./plans";
+import { syncSubscriptionState } from "./quota";
 import {
   createSnapTransaction,
   getTransactionStatus,
@@ -113,6 +114,10 @@ export async function applyPaymentStatus(notification: MidtransNotification): Pr
 
   const status = normalizeMidtransStatus(notification);
 
+  if (status === "REFUNDED" && invoice.fulfilledAt) {
+    return applyRefund(invoice, notification);
+  }
+
   if (status !== "PAID") {
     // Never downgrade a PAID invoice except via refund.
     if (invoice.status === "PAID" && status !== "REFUNDED") return invoice.status;
@@ -212,6 +217,107 @@ export async function applyPaymentStatus(notification: MidtransNotification): Pr
   }
 
   return "PAID";
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Total IDR refunded according to a Midtrans refund notification, clamped to the invoice amount. */
+function refundedAmountFrom(notification: MidtransNotification, invoiceAmount: number): number {
+  if (notification.transaction_status === "refund") return invoiceAmount;
+  const raw = Number(notification.refund_amount);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(invoiceAmount, Math.round(raw));
+}
+
+/**
+ * Reverses what a fulfilled invoice granted, in proportion to the amount refunded.
+ *
+ * Policy:
+ *  - Full refund: all granted applicant credits are removed and, for SME_PRO, the paid period
+ *    is shortened by the full `periodDays`.
+ *  - Partial refund: the same, pro-rated by refunded / paid amount. Repeated partial refunds
+ *    only reverse the difference since the last one (tracked via `refundedAmount`).
+ *  - Quota is never reduced below `applicantsUsed` (applicants already screened stay).
+ *  - If the SME_PRO period ends up in the past, the org is downgraded via
+ *    `syncSubscriptionState`. A refunded PAY_PER_OPREC org with no other paid invoice
+ *    falls back to FREE.
+ */
+async function applyRefund(
+  invoice: Invoice,
+  notification: MidtransNotification
+): Promise<InvoiceStatus> {
+  const newRefunded = refundedAmountFrom(notification, invoice.amount);
+
+  const reversal = await db.$transaction(async (tx) => {
+    // Lock the invoice row so concurrent/duplicate notifications reverse each delta once.
+    const [locked] = await tx.$queryRaw<{ refundedAmount: number }[]>`
+      SELECT "refundedAmount" FROM "Invoice" WHERE id = ${invoice.id} FOR UPDATE
+    `;
+    const prevRefunded = locked?.refundedAmount ?? 0;
+
+    await tx.invoice.update({
+      where: { id: invoice.id },
+      data: {
+        status: "REFUNDED",
+        refundedAmount: Math.max(prevRefunded, newRefunded),
+        rawNotification: notification as object,
+      },
+    });
+    if (newRefunded <= prevRefunded) return null;
+
+    const ratio = (amount: number) => (invoice.amount > 0 ? amount / invoice.amount : 1);
+    const quotaToRemove =
+      Math.round(invoice.quotaGranted * ratio(newRefunded)) -
+      Math.round(invoice.quotaGranted * ratio(prevRefunded));
+    const periodDays = invoice.plan === "SME_PRO" ? (invoice.periodDays ?? 30) : 0;
+    const daysToRemove =
+      Math.round(periodDays * ratio(newRefunded)) - Math.round(periodDays * ratio(prevRefunded));
+
+    const org = await tx.organization.findUniqueOrThrow({ where: { id: invoice.organizationId } });
+    const data: Prisma.OrganizationUpdateInput = {
+      applicantQuota: Math.max(org.applicantsUsed, org.applicantQuota - quotaToRemove),
+    };
+
+    if (invoice.plan === "SME_PRO" && daysToRemove > 0 && org.currentPeriodEnd) {
+      data.currentPeriodEnd = new Date(org.currentPeriodEnd.getTime() - daysToRemove * DAY_MS);
+    }
+
+    if (invoice.plan === "PAY_PER_OPREC" && org.planTier === "PAY_PER_OPREC" && newRefunded >= invoice.amount) {
+      const otherPaid = await tx.invoice.count({
+        where: {
+          organizationId: org.id,
+          id: { not: invoice.id },
+          fulfilledAt: { not: null },
+          status: "PAID",
+        },
+      });
+      if (otherPaid === 0) data.planTier = "FREE";
+    }
+
+    await tx.organization.update({ where: { id: org.id }, data });
+    return { quotaToRemove, daysToRemove, prevRefunded, newRefunded };
+  });
+
+  if (reversal) {
+    await syncSubscriptionState(invoice.organizationId);
+    await recordAudit({
+      action: AuditAction.BILLING_PAYMENT_REFUNDED,
+      organizationId: invoice.organizationId,
+      targetType: "Invoice",
+      targetId: invoice.id,
+      metadata: {
+        orderId: invoice.orderId,
+        plan: invoice.plan,
+        partial: reversal.newRefunded < invoice.amount,
+        refundedAmount: reversal.newRefunded,
+        quotaRemoved: reversal.quotaToRemove,
+        daysRemoved: reversal.daysToRemove,
+      },
+      ipAddress: null,
+    });
+  }
+
+  return "REFUNDED";
 }
 
 /**
