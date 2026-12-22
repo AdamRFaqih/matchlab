@@ -39,10 +39,24 @@ export function isSubscriptionExpired(org: Pick<Organization, "planTier" | "curr
   return org.planTier === "SME_PRO" && (!org.currentPeriodEnd || org.currentPeriodEnd < new Date());
 }
 
+/**
+ * True when the org had an SME_PRO period that has ended and it hasn't moved to another paid
+ * plan since. `syncSubscriptionState` flips such orgs to FREE but keeps `currentPeriodEnd`,
+ * so this is what the "subscription expired" banner should key off (not just SME_PRO).
+ */
+export function hasLapsedSubscription(
+  org: Pick<Organization, "planTier" | "currentPeriodEnd">
+): boolean {
+  if (org.planTier === "SME_PRO") return isSubscriptionExpired(org);
+  return org.planTier === "FREE" && !!org.currentPeriodEnd && org.currentPeriodEnd < new Date();
+}
+
 export function summarizeQuota(org: QuotaOrg): QuotaSummary {
   const plan = getPlan(org.planTier);
-  const expired = isSubscriptionExpired(org);
-  const remaining = expired ? 0 : Math.max(0, org.applicantQuota - org.applicantsUsed);
+  const expired = hasLapsedSubscription(org);
+  const remaining = isSubscriptionExpired(org)
+    ? 0
+    : Math.max(0, org.applicantQuota - org.applicantsUsed);
   return {
     planTier: org.planTier,
     planName: plan.name,
@@ -120,24 +134,51 @@ export async function consumeApplicantQuota(
   }
 }
 
+/**
+ * Syncs the subscription state, then runs `fn` in a transaction holding a row lock on the
+ * organization. Use it around count-then-insert plan-limit checks so two concurrent requests
+ * can't both pass the check. Pass the given `tx` to the limit checks and inserts.
+ */
+export async function withOrganizationLock<T>(
+  organizationId: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  await syncSubscriptionState(organizationId);
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+    return fn(tx);
+  });
+}
+
 /** Returns an error message if the org cannot have another active job under its plan. */
-export async function checkActiveJobLimit(organizationId: string): Promise<string | null> {
-  const org = await db.organization.findUnique({
+export async function checkActiveJobLimit(
+  organizationId: string,
+  tx?: Prisma.TransactionClient
+): Promise<string | null> {
+  // Inside `withOrganizationLock` the subscription was already synced before locking.
+  if (!tx) await syncSubscriptionState(organizationId);
+  const client = tx ?? db;
+  const org = await client.organization.findUnique({
     where: { id: organizationId },
     select: { planTier: true },
   });
   if (!org) return "Organisasi tidak ditemukan.";
   const limit = PLANS[org.planTier].maxActiveJobs;
   if (limit === null) return null;
-  const active = await db.jobRequisition.count({ where: { organizationId, isActive: true } });
+  const active = await client.jobRequisition.count({ where: { organizationId, isActive: true } });
   return active >= limit
     ? `Paket ${PLANS[org.planTier].name} hanya mengizinkan ${limit} lowongan aktif. Nonaktifkan lowongan lain atau upgrade paket.`
     : null;
 }
 
 /** Returns an error message if the org cannot add another member (incl. pending invites). */
-export async function checkMemberLimit(organizationId: string): Promise<string | null> {
-  const org = await db.organization.findUnique({
+export async function checkMemberLimit(
+  organizationId: string,
+  tx?: Prisma.TransactionClient
+): Promise<string | null> {
+  if (!tx) await syncSubscriptionState(organizationId);
+  const client = tx ?? db;
+  const org = await client.organization.findUnique({
     where: { id: organizationId },
     select: { planTier: true },
   });
@@ -145,8 +186,8 @@ export async function checkMemberLimit(organizationId: string): Promise<string |
   const limit = PLANS[org.planTier].maxMembers;
   if (limit === null) return null;
   const [members, pending] = await Promise.all([
-    db.organizationMember.count({ where: { organizationId } }),
-    db.organizationInvitation.count({
+    client.organizationMember.count({ where: { organizationId } }),
+    client.organizationInvitation.count({
       where: { organizationId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
     }),
   ]);

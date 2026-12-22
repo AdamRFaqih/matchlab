@@ -6,7 +6,7 @@ import { sendEmail } from "@/lib/email";
 import { invitationEmail } from "@/lib/email/templates";
 import { getAppUrl } from "@/lib/request";
 import { recordAudit, AuditAction } from "@/lib/audit";
-import { checkMemberLimit } from "@/lib/billing/quota";
+import { checkMemberLimit, withOrganizationLock } from "@/lib/billing/quota";
 import { PLANS } from "@/lib/billing/plans";
 import { normalizeEmail } from "@/modules/auth/service";
 
@@ -167,26 +167,33 @@ export async function inviteMember(actor: Actor, organizationId: string, emailRa
     throw new Error("Email ini terdaftar sebagai akun pencari kerja/admin platform dan tidak dapat diundang ke tim.");
   }
 
-  // Re-inviting the same email replaces the previous pending invite (doesn't count twice).
-  await db.organizationInvitation.updateMany({
-    where: { organizationId, email, acceptedAt: null, revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
-
-  const limitError = await checkMemberLimit(organizationId);
-  if (limitError) throw new Error(limitError);
-
-  const org = await db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } });
   const token = generateToken();
-  const invitation = await db.organizationInvitation.create({
-    data: {
-      organizationId,
-      email,
-      orgRole,
-      tokenHash: hashToken(token),
-      invitedById: actor.id,
-      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-    },
+  // Count-then-insert under an org row lock so concurrent invites can't exceed the plan limit.
+  const { org, invitation } = await withOrganizationLock(organizationId, async (tx) => {
+    // Re-inviting the same email replaces the previous pending invite (doesn't count twice).
+    await tx.organizationInvitation.updateMany({
+      where: { organizationId, email, acceptedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    const limitError = await checkMemberLimit(organizationId, tx);
+    if (limitError) throw new Error(limitError);
+
+    const org = await tx.organization.findUniqueOrThrow({
+      where: { id: organizationId },
+      select: { name: true },
+    });
+    const invitation = await tx.organizationInvitation.create({
+      data: {
+        organizationId,
+        email,
+        orgRole,
+        tokenHash: hashToken(token),
+        invitedById: actor.id,
+        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+      },
+    });
+    return { org, invitation };
   });
 
   const url = `${getAppUrl()}/invite/${token}`;

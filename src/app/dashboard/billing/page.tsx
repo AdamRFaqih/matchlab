@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { requireOrgMember } from "@/lib/auth/guards";
 import { db } from "@/lib/db";
 import { getQuotaSummary } from "@/lib/billing/quota";
-import { isMidtransConfigured } from "@/lib/billing/midtrans";
+import { getSnapClientConfig, isMidtransConfigured } from "@/lib/billing/midtrans";
 import { refreshInvoiceFromMidtrans } from "@/lib/billing/service";
 import { BillingDashboardView } from "@/modules/billing/components/BillingDashboardView";
 
@@ -53,6 +53,7 @@ export default async function BillingPage(props: {
       }
       invoices={invoices}
       midtransReady={isMidtransConfigured()}
+      snapConfig={getSnapClientConfig()}
       highlightTier={searchParams.plan}
       orderStatusResult={orderStatusResult}
     />

@@ -21,6 +21,16 @@ export function isMidtransProduction(): boolean {
   return process.env.MIDTRANS_IS_PRODUCTION === "true";
 }
 
+/**
+ * Public config for the embedded Snap popup (snap.js). Returns null when no client key is set,
+ * in which case checkout falls back to redirecting to the Snap payment page.
+ */
+export function getSnapClientConfig(): { clientKey: string; scriptUrl: string } | null {
+  const clientKey = process.env.MIDTRANS_CLIENT_KEY?.trim();
+  if (!clientKey) return null;
+  return { clientKey, scriptUrl: `${snapBaseUrl()}/snap/snap.js` };
+}
+
 function snapBaseUrl() {
   return isMidtransProduction() ? "https://app.midtrans.com" : "https://app.sandbox.midtrans.com";
 }

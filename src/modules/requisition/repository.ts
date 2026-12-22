@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
-function slugify(text: string): string {
+export function slugify(text: string): string {
   return text
     .toLowerCase()
     .normalize("NFKD")
@@ -12,13 +12,16 @@ function slugify(text: string): string {
     .slice(0, 60) || "job-opening";
 }
 
-export async function generateUniqueJobSlug(title: string): Promise<string> {
+export async function generateUniqueJobSlug(
+  title: string,
+  client: Prisma.TransactionClient = db
+): Promise<string> {
   const baseSlug = slugify(title);
   let slug = baseSlug;
   let counter = 1;
 
   while (true) {
-    const existing = await db.jobRequisition.findUnique({
+    const existing = await client.jobRequisition.findUnique({
       where: { slug },
       select: { id: true },
     });
@@ -34,6 +37,7 @@ export async function generateUniqueJobSlug(title: string): Promise<string> {
 export interface CreateRequisitionParams {
   organizationId: string;
   title: string;
+  /** Optional caller-supplied slug; it is normalized with `slugify`. */
   slug?: string;
   rawUserPrompt: string;
   generatedSpec: Prisma.InputJsonValue;
@@ -41,14 +45,30 @@ export interface CreateRequisitionParams {
   maxTurns?: number;
 }
 
-export async function createJobRequisition(params: CreateRequisitionParams) {
-  const finalSlug = params.slug || (await generateUniqueJobSlug(params.title));
+export function isSlugConflict(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
+  const target = err.meta?.target;
+  return Array.isArray(target) ? target.includes("slug") : String(target ?? "").includes("slug");
+}
 
-  return await db.jobRequisition.create({
+/**
+ * Inserts a job with a slug derived from the caller-supplied slug (normalized) or the title.
+ * The availability check and the insert can still race with another request; callers should
+ * retry on `isSlugConflict(err)` passing `slugSuffix`.
+ */
+export async function createJobRequisition(
+  params: CreateRequisitionParams & { slugSuffix?: string },
+  client: Prisma.TransactionClient = db
+) {
+  let base = slugify(params.slug?.trim() || params.title);
+  if (params.slugSuffix) base = `${base.slice(0, 52)}-${params.slugSuffix}`;
+  const slug = await generateUniqueJobSlug(base, client);
+
+  return await client.jobRequisition.create({
     data: {
       organizationId: params.organizationId,
       title: params.title,
-      slug: finalSlug,
+      slug,
       rawUserPrompt: params.rawUserPrompt,
       generatedSpec: params.generatedSpec,
       scoringRubric: params.scoringRubric,
@@ -88,8 +108,13 @@ export async function listJobRequisitions(organizationId: string) {
   });
 }
 
-export async function setJobActiveState(id: string, organizationId: string, isActive: boolean) {
-  return await db.jobRequisition.updateMany({
+export async function setJobActiveState(
+  id: string,
+  organizationId: string,
+  isActive: boolean,
+  client: Prisma.TransactionClient = db
+) {
+  return await client.jobRequisition.updateMany({
     where: { id, organizationId },
     data: { isActive },
   });

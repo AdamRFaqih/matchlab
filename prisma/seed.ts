@@ -1715,6 +1715,13 @@ async function main() {
   console.log("✅ Sample Invoices created/updated");
 
   // ---------------------------------------------------------------------------
+  // Keep applicantsUsed consistent with the applications actually seeded for each org.
+  for (const org of [aseOrg, nusantaraOrg, kreasiOrg]) {
+    const used = await prisma.jobApplication.count({ where: { job: { organizationId: org.id } } });
+    await prisma.organization.update({ where: { id: org.id }, data: { applicantsUsed: used } });
+  }
+  console.log("✅ Organization applicantsUsed synced with seeded applications");
+
   // 11. Sample Audit Logs
   // ---------------------------------------------------------------------------
   // Delete existing seed audit logs to prevent duplicates on re-seed
@@ -1786,11 +1793,13 @@ async function main() {
       createdAt: new Date(Date.now() - 4 * 86400000),
     },
     {
-      actorId: dewiUser.id,
-      actorEmail: dewiUser.email,
+      // The recruiter (not the candidate) shortlists Bagas's application.
+      actorId: aseLeadUser.id,
+      actorEmail: aseLeadUser.email,
       organizationId: aseOrg.id,
       action: AuditAction.APPLICATION_STATUS_CHANGED,
-      targetType: "application",
+      targetType: "JobApplication",
+      targetId: bagasAppAse.id,
       metadata: { job: "aselab-senior-systems", newStatus: "SHORTLISTED" },
       createdAt: new Date(Date.now() - 2 * 86400000),
     },

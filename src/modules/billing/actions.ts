@@ -6,7 +6,13 @@ import { createCheckout } from "@/lib/billing/service";
 
 export async function checkoutPlanAction(
   plan: PlanTier
-): Promise<{ success: boolean; redirectUrl?: string; error?: string }> {
+): Promise<{
+  success: boolean;
+  redirectUrl?: string;
+  snapToken?: string;
+  orderId?: string;
+  error?: string;
+}> {
   try {
     const ctx = await assertOrgAccess(undefined, { adminOnly: true });
 
@@ -23,6 +29,8 @@ export async function checkoutPlanAction(
     return {
       success: true,
       redirectUrl: checkout.redirectUrl,
+      snapToken: checkout.snapToken,
+      orderId: checkout.orderId,
     };
   } catch (error) {
     return {
