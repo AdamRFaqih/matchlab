@@ -60,6 +60,7 @@ export async function evaluateCandidateTranscript(
       candidateName: candidateProfile.user.name,
       cvSummary: candidateProfile.cvSummaryText,
       messages: messagesForAi,
+      cultureDescription: job.organization.cultureDescription ?? undefined,
     });
 
     const parsedEvaluation = CandidateEvaluationSchema.parse(rawEvaluation);
@@ -142,8 +143,8 @@ export async function updateCandidateStatus(
   status: ApplicationStatus
 ): Promise<UpdateStatusResult> {
   try {
-    await updateCandidateApplicationStatus(applicationId, status);
-    return { success: true };
+    const updated = await updateCandidateApplicationStatus(applicationId, status);
+    return { success: true, status: updated.status };
   } catch (err) {
     return {
       success: false,

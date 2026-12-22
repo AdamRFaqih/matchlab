@@ -32,59 +32,16 @@ export interface EvaluateTranscriptParams {
   cultureDescription?: string;
 }
 
-function generateFallbackEvaluation(params: EvaluateTranscriptParams): CandidateEvaluation {
-  const { rubric, candidateName, messages } = params;
-
-  const userMessages = messages.filter((m) => m.role === "user");
-  const totalLength = userMessages.reduce((acc, m) => acc + m.content.length, 0);
-  const avgLength = userMessages.length > 0 ? totalLength / userMessages.length : 0;
-
-  // Derive scores based on response depth
-  const domainScore = Math.min(95, Math.max(60, Math.round(55 + avgLength / 25)));
-  const implicitBehaviorScore = Math.min(95, Math.max(65, Math.round(60 + avgLength / 30)));
-  const matchScore = Math.round(
-    (domainScore * rubric.domainWeight + implicitBehaviorScore * rubric.implicitWeight) / 100
-  );
-
-  const traitBreakdown = [
-    ...rubric.domainCriteria.map((d) => ({
-      criterion: d.topic,
-      category: "DOMAIN" as const,
-      score: 4,
-      evidenceQuote:
-        userMessages[0]?.content.slice(0, 100) || "Menjelaskan pendekatan teknis dengan runtut.",
-      analysis: `Kandidat menunjukkan pemahaman kontekstual yang memadai mengenai ${d.topic}.`,
-    })),
-    ...rubric.implicitCriteria.map((im) => ({
-      criterion: im.traitName,
-      category: "IMPLICIT" as const,
-      score: 4,
-      evidenceQuote:
-        userMessages[userMessages.length - 1]?.content.slice(0, 100) ||
-        "Menekankan pentingnya komunikasi awal saat jadwal bentrok.",
-      analysis: `Menunjukkan sinyal positif pada aspek ${im.traitName} dan kesediaan berkoordinasi.`,
-    })),
-  ];
-
-  return {
-    domainScore,
-    implicitBehaviorScore,
-    matchScore,
-    executiveSummary: `${candidateName} menunjukkan pemahaman dasar yang solid terhadap lingkup teknis posisi ini. Respon terhadap dilema situasional membuktikan etos kerja yang bertanggung jawab dan proaktif. Direkomendasikan untuk lanjut ke wawancara tatap muka dengan koordinator.`,
-    traitBreakdown,
-    greenFlags: [
-      "Menjawab pertanyaan skenario dengan solusi terstruktur dan sistematis",
-      "Memiliki inisiatif memberi kabar lebih awal jika menghadapi bentrok jadwal ujian",
-      "Gaya komunikasi asinkron sopan dan jelas",
-    ],
-    redFlags: [
-      "Pengalaman praktis pada arsitektur skala besar masih perlu diuji lebih mendalam",
-    ],
-    finalInterviewProbes: [
-      "Bisa jelaskan lebih detail trade-off dari arsitektur yang pernah kamu gunakan di proyek sebelumnya?",
-      "Bagaimana kamu membagi waktu secara spesifik jika praktikum lab bertabrakan dengan jadwal rilis tim?",
-    ],
-  };
+/**
+ * Thrown when the AI evaluator cannot produce a real evaluation (no model configured,
+ * provider failure, schema mismatch). Callers must NOT persist anything in that case:
+ * the application stays in COMPLETED_SCREENING so it can be retried.
+ */
+export class EvaluationUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "EvaluationUnavailableError";
+  }
 }
 
 export async function evaluateTranscriptWithAi(
@@ -93,7 +50,9 @@ export async function evaluateTranscriptWithAi(
   const model = getAiModel("AI_MODEL_EVALUATOR", "gemini-2.5-pro");
 
   if (!model) {
-    return generateFallbackEvaluation(params);
+    throw new EvaluationUnavailableError(
+      "AI evaluator belum dikonfigurasi (API key tidak ditemukan). Evaluasi tidak dijalankan."
+    );
   }
 
   const { jobTitle, rubric, candidateName, cvSummary, messages, cultureDescription } = params;
@@ -146,7 +105,10 @@ Lakukan analisis mendalam terhadap transkrip di atas dan hasilkan objek Candidat
 
     return evalObj;
   } catch (err) {
-    console.warn("AI Evaluator call failed, falling back to heuristic evaluation:", err);
-    return generateFallbackEvaluation(params);
+    console.error("AI Evaluator call failed:", err);
+    throw new EvaluationUnavailableError(
+      "Evaluasi AI gagal dijalankan. Silakan coba lagi beberapa saat lagi.",
+      { cause: err }
+    );
   }
 }
