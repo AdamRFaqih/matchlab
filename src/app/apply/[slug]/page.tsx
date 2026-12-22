@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { findJobForScreening } from "@/modules/screening/repository";
 import { ScreeningFlow } from "@/modules/screening/components/ScreeningFlow";
+import { getExistingSessionForJob } from "@/modules/screening/service";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { buttonVariants } from "@/components/ui/button";
@@ -203,6 +204,11 @@ export default async function ApplyPage({ params }: ApplyPageProps) {
     where: { userId: currentUser.id },
   });
 
+  // Resume an interview already started (possibly on another device).
+  const existingSession = candidateProfile
+    ? await getExistingSessionForJob(job, candidateProfile.id)
+    : null;
+
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <header className="border-b bg-card/60 backdrop-blur sticky top-0 z-30">
@@ -234,6 +240,7 @@ export default async function ApplyPage({ params }: ApplyPageProps) {
             cvSummaryText: candidateProfile?.cvSummaryText || "",
             portfolioUrl: candidateProfile?.portfolioUrl || "",
           }}
+          initialSession={existingSession}
         />
       </main>
     </div>

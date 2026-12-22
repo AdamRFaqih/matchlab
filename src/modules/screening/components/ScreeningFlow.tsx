@@ -23,22 +23,20 @@ interface ScreeningFlowProps {
     cvSummaryText?: string;
     portfolioUrl?: string;
   };
+  /** Session already stored in the database for this seeker and job (source of truth). */
+  initialSession?: InterviewSessionData | null;
 }
 
-export function ScreeningFlow({ job, initialCandidateProfile }: ScreeningFlowProps) {
-  const [session, setSession] = useState<InterviewSessionData | null>(null);
+export function ScreeningFlow({ job, initialCandidateProfile, initialSession }: ScreeningFlowProps) {
+  const [session, setSession] = useState<InterviewSessionData | null>(initialSession ?? null);
 
   const storageKey = `matchlab_session_${job.slug}`;
 
   useEffect(() => {
+    // The database (passed in as `initialSession`) is the source of truth, so the interview
+    // can be resumed on any device. Drop any local cache from older versions / other accounts.
     try {
-      const cached = localStorage.getItem(storageKey);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed && parsed.id) {
-          setSession(parsed);
-        }
-      }
+      localStorage.removeItem(storageKey);
     } catch {
       // Ignore localStorage errors
     }
@@ -46,11 +44,6 @@ export function ScreeningFlow({ job, initialCandidateProfile }: ScreeningFlowPro
 
   const handleRegistered = (newSession: InterviewSessionData) => {
     setSession(newSession);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(newSession));
-    } catch {
-      // Ignore localStorage errors
-    }
   };
 
   if (!session) {

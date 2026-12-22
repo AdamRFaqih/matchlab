@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import {
   findJobForScreening,
   findCandidateWithSession,
@@ -23,6 +24,41 @@ import type {
 
 export const MAX_INTERVIEW_TURNS = 8;
 export const MAX_MESSAGE_LENGTH = 1200;
+
+const CONCURRENT_TURN_ERROR =
+  "Jawaban sebelumnya masih diproses. Mohon tunggu sebentar lalu muat ulang halaman.";
+
+/**
+ * Sessions with a turn currently being processed by this server instance. This avoids
+ * paying for a second LLM call on a double submit; the optimistic check in
+ * `recordTurnAndReply` remains the source of truth across instances.
+ */
+const sessionsInFlight = new Set<string>();
+
+const EVALUATION_RETRY_DELAYS_MS = [0, 5_000, 30_000];
+
+async function evaluateWithRetry(applicationId: string) {
+  for (let attempt = 0; attempt < EVALUATION_RETRY_DELAYS_MS.length; attempt++) {
+    const delay = EVALUATION_RETRY_DELAYS_MS[attempt];
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      const result = await evaluateCandidateTranscript(applicationId);
+      if (result.success) return;
+      console.error(
+        `Evaluation attempt ${attempt + 1} failed for application ${applicationId}:`,
+        result.error
+      );
+    } catch (err) {
+      console.error(
+        `Evaluation attempt ${attempt + 1} threw for application ${applicationId}:`,
+        err
+      );
+    }
+  }
+  console.error(
+    `Evaluation for application ${applicationId} failed after retries; it stays in COMPLETED_SCREENING and can be re-run from the leaderboard.`
+  );
+}
 
 function parseMessages(rawJson: unknown): ChatMessage[] {
   if (!Array.isArray(rawJson)) return [];
@@ -173,6 +209,22 @@ export async function sendCandidateMessage(
     };
   }
 
+  if (sessionsInFlight.has(sessionId)) {
+    return { success: false, error: CONCURRENT_TURN_ERROR };
+  }
+  sessionsInFlight.add(sessionId);
+  try {
+    return await processCandidateTurn(sessionId, trimmed, seekerUserId);
+  } finally {
+    sessionsInFlight.delete(sessionId);
+  }
+}
+
+async function processCandidateTurn(
+  sessionId: string,
+  trimmed: string,
+  seekerUserId: string
+): Promise<SendMessageResult> {
   const sessionRecord = await getSessionWithDetails(sessionId);
   if (!sessionRecord) {
     return { success: false, error: "Sesi wawancara tidak ditemukan." };
@@ -251,19 +303,24 @@ export async function sendCandidateMessage(
     assistantChatMessage,
   ];
 
-  await recordTurnAndReply(
+  const recorded = await recordTurnAndReply(
     sessionId,
+    sessionRecord.turnCount,
     updatedMessages as unknown as object,
     newTurnCount,
     isFinalTurn,
     0
   );
 
-  // When interview finishes (reaches max turns), trigger evaluation automatically in the background
+  if (!recorded) {
+    return { success: false, error: CONCURRENT_TURN_ERROR };
+  }
+
+  // When the interview finishes, evaluate after the response is sent. `after()` keeps the
+  // work alive past the response; failures are retried and otherwise leave the application
+  // in COMPLETED_SCREENING, where recruiters can re-run it from the leaderboard.
   if (isFinalTurn) {
-    evaluateCandidateTranscript(application.id).catch((err) => {
-      console.error("Background evaluation trigger failed:", err);
-    });
+    after(() => evaluateWithRetry(application.id));
   }
 
   return {
@@ -313,5 +370,30 @@ export async function getSessionData(
     maxTurns,
     isCompleted: sessionRecord.completedAt !== null || sessionRecord.turnCount >= maxTurns,
     status: application.status,
+  };
+}
+
+/**
+ * Loads a seeker's existing interview session for a job (if any), so the interview can be
+ * resumed on any device rather than only where it was started.
+ */
+export async function getExistingSessionForJob(
+  job: { id: string; title: string; slug: string; maxTurns: number },
+  candidateProfileId: string
+): Promise<InterviewSessionData | null> {
+  const existing = await findCandidateWithSession(job.id, candidateProfileId);
+  if (!existing?.session) return null;
+  const maxTurns = job.maxTurns || MAX_INTERVIEW_TURNS;
+  return {
+    id: existing.session.id,
+    candidateId: existing.id,
+    candidateName: existing.candidateProfile.user.name,
+    jobTitle: job.title,
+    jobSlug: job.slug,
+    messages: parseMessages(existing.session.messages),
+    turnCount: existing.session.turnCount,
+    maxTurns,
+    isCompleted: existing.session.completedAt !== null || existing.session.turnCount >= maxTurns,
+    status: existing.status,
   };
 }
