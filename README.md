@@ -310,8 +310,8 @@ SUPPORT_EMAIL="support@matchlab.yourdomain.id"
 
 4. **Run Database Seed (Inside Container or via Host):**
    ```bash
-   # Via container
-   docker compose exec app npx tsx prisma/seed.ts
+   # Via container (the image ships a pre-bundled seed script)
+   docker compose exec app node prisma/seed.js
 
    # Or via host (pointing to port 5435 in .env)
    npm run seed

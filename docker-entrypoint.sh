@@ -1,12 +1,28 @@
 #!/bin/sh
 set -e
 
+# Build DATABASE_URL from the POSTGRES_* parts when it isn't given explicitly. The password
+# (and user/db) are URL-encoded so special characters like @ : / # % don't break the URL.
+if [ -z "$DATABASE_URL" ] && [ -n "$POSTGRES_PASSWORD" ]; then
+  DATABASE_URL=$(node -e '
+    const e = encodeURIComponent;
+    const env = process.env;
+    const user = env.POSTGRES_USER || "matchlab";
+    const db = env.POSTGRES_DB || "matchlab_prod";
+    const host = env.POSTGRES_HOST || "db";
+    const port = env.POSTGRES_PORT || "5432";
+    process.stdout.write(`postgresql://${e(user)}:${e(env.POSTGRES_PASSWORD)}@${host}:${port}/${e(db)}?schema=public`);
+  ')
+  export DATABASE_URL
+fi
+
 if [ -n "$DATABASE_URL" ] && [ -d "prisma/migrations" ]; then
   echo "Applying database migrations..."
 
-  PRISMA_BIN="./node_modules/.bin/prisma"
-  if [ ! -f "$PRISMA_BIN" ]; then
-    PRISMA_BIN="npx prisma"
+  PRISMA_BIN="${PRISMA_BIN:-./node_modules/.bin/prisma}"
+  if [ ! -x "$PRISMA_BIN" ]; then
+    echo "Error: Prisma CLI not found at $PRISMA_BIN; cannot apply migrations." >&2
+    exit 1
   fi
 
   MAX_RETRIES=5
@@ -14,7 +30,7 @@ if [ -n "$DATABASE_URL" ] && [ -d "prisma/migrations" ]; then
   MIGRATION_SUCCESS=false
 
   until [ "$RETRY_COUNT" -ge "$MAX_RETRIES" ]; do
-    if $PRISMA_BIN migrate deploy; then
+    if "$PRISMA_BIN" migrate deploy; then
       MIGRATION_SUCCESS=true
       echo "Database migrations applied successfully."
       break
@@ -28,7 +44,10 @@ if [ -n "$DATABASE_URL" ] && [ -d "prisma/migrations" ]; then
   done
 
   if [ "$MIGRATION_SUCCESS" != "true" ]; then
-    echo "Warning: Automatic database migration failed after $MAX_RETRIES attempts. You can run migrations manually via host port 5435."
+    # Fail loudly: serving traffic against a partial/out-of-date schema only produces
+    # runtime 500s. A non-zero exit lets `restart: unless-stopped` retry and shows the error.
+    echo "Error: database migration failed after $MAX_RETRIES attempts. Refusing to start the app." >&2
+    exit 1
   fi
 fi
 
