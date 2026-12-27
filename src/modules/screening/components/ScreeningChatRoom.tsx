@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { InlineMarkdown } from "@/components/chat/InlineMarkdown";
 import {
   Card,
   CardContent,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { sendCandidateMessageAction } from "../actions";
 import type { ChatMessage, InterviewSessionData } from "../types";
+import { formatTime } from "@/lib/format-date";
 
 interface ScreeningChatRoomProps {
   initialSession: InterviewSessionData;
@@ -176,16 +178,15 @@ export function ScreeningChatRoom({ initialSession }: ScreeningChatRoomProps) {
                     : "bg-primary text-primary-foreground rounded-tr-xs"
                 }`}
               >
-                <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+                <div className="whitespace-pre-wrap break-words">
+                  {isAssistant ? <InlineMarkdown text={msg.content} /> : msg.content}
+                </div>
                 <div
                   className={`text-[10px] mt-1.5 opacity-60 ${
                     isAssistant ? "text-muted-foreground text-left" : "text-primary-foreground text-right"
                   }`}
                 >
-                  {new Date(msg.timestamp).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {formatTime(msg.timestamp)}
                 </div>
               </div>
 

@@ -25,6 +25,8 @@ export interface GenerateInterviewReplyResult {
   usage: AiUsage;
 }
 
+const INTERVIEWER_MAX_OUTPUT_TOKENS = 2048;
+
 export function sanitizeCandidateInput(input: string): string {
   // Truncate to 1200 characters
   const trimmed = input.slice(0, 1200).trim();
@@ -35,7 +37,8 @@ export function sanitizeCandidateInput(input: string): string {
 export function getInitialGreetingMessage(
   jobTitle: string,
   candidateName: string,
-  rubric: ScoringRubric
+  rubric: ScoringRubric,
+  maxTurns = 8
 ): string {
   const firstProbe =
     rubric.domainCriteria[0]?.probeQuestion ||
@@ -43,12 +46,24 @@ export function getInitialGreetingMessage(
 
   return `Halo ${candidateName}! Selamat datang di sesi wawancara awal MatchLab untuk posisi **${jobTitle}**.
 
-Saya adalah asisten AI yang akan mendampingimu dalam sesi tanya jawab singkat (maksimal 8 pertanyaan skenario praktis). Santai saja, jawab sesuai pengalaman dan kebiasaan kerjamu sehari-hari.
+Saya adalah asisten AI yang akan mendampingimu dalam sesi tanya jawab singkat (maksimal ${maxTurns} pertanyaan skenario praktis). Santai saja, jawab sesuai pengalaman dan kebiasaan kerjamu sehari-hari.
 
 Mari kita mulai dengan skenario pertama:
 ${firstProbe}`;
 }
 
+const GENERIC_FOLLOW_UPS = [
+  "Ceritakan proyek atau tugas yang paling kamu banggakan. Apa peranmu secara spesifik, dan keputusan sulit apa yang kamu ambil?",
+  "Bagaimana kamu menyikapi kritik atau review yang tajam terhadap hasil kerjamu? Berikan contoh nyata.",
+  "Apa prinsip kerja atau komitmen pribadi yang selalu kamu pegang ketika bekerja di dalam tim?",
+];
+
+/**
+ * Deterministic interview reply used when no AI model is configured or the model returns
+ * an unusable (empty/truncated) reply. Question 1 is asked in the greeting, so after
+ * answer `turn` we ask question `turn + 1`: remaining domain probes first, then the
+ * implicit dilemmas, then generic follow-ups.
+ */
 function getFallbackReply(
   candidateName: string,
   turn: number,
@@ -61,64 +76,25 @@ function getFallbackReply(
 Jawabanmu telah tersimpan dengan aman dan akan segera dievaluasi oleh tim penilai MatchLab. Kami akan mengabari hasil evaluasi dan langkah selanjutnya via email. Semoga sukses!`;
   }
 
-  // Turn 2: Second domain criterion
-  if (turn === 2) {
-    const probe2 =
-      rubric.domainCriteria[1]?.probeQuestion ||
-      "Bagaimana pendekatanmu saat menemukan masalah sistem yang error-nya belum pernah kamu lihat sebelumnya?";
-    return `Terima kasih atas penjelasannya. Menarik sekali melihat caramu menganalisis skenario tersebut.
+  const domainProbes = rubric.domainCriteria.slice(1).map((d) => d.probeQuestion);
+  const dilemmas = rubric.implicitCriteria.map((im) => im.situationalDilemma);
+  const queue = [...domainProbes, ...dilemmas, ...GENERIC_FOLLOW_UPS];
+  const question = queue[(turn - 1) % queue.length];
 
-Sekarang kita lanjut ke skenario teknis berikutnya:
-${probe2}`;
-  }
+  const enteringImplicit = turn - 1 === domainProbes.length;
+  const isLastQuestion = turn + 1 >= maxTurns;
 
-  // Turn 3: Third domain criterion or deep-dive
-  if (turn === 3) {
-    const probe3 =
-      rubric.domainCriteria[2]?.probeQuestion ||
-      "Jika dalam pengerjaan proyek kamu menghadapi keterbatasan waktu dan sumber daya sistem yang minim, kompromi teknis apa yang biasanya kamu ambil?";
-    return `Poin yang bagus mengenai hal itu.
+  const lead = enteringImplicit
+    ? "Terima kasih atas jawaban teknisnya. Sekarang mari kita diskusikan dinamika kerja sehari-hari."
+    : "Terima kasih atas penjelasannya.";
+  const transition = isLastQuestion
+    ? "Ini pertanyaan terakhir sebelum kita menutup sesi:"
+    : "Kita lanjut ke skenario berikutnya:";
 
-Satu skenario teknis terakhir sebelum kita membahas cara kerja tim:
-${probe3}`;
-  }
+  return `${lead}
 
-  // Turn 4: Transition to Implicit / Behavioral - Dilemma 1
-  if (turn === 4) {
-    const dilemma1 =
-      rubric.implicitCriteria[0]?.situationalDilemma ||
-      "Bayangkan kamu sedang menghadapi minggu ujian terpadat, sementara ada tugas tim yang mendesak. Apa yang akan kamu lakukan secara konkret?";
-    return `Terima kasih atas jawaban teknisnya yang komprehensif.
-
-Sekarang, mari kita diskusikan dinamika kerja nyata. Skenario situasional berikutnya:
-${dilemma1}`;
-  }
-
-  // Turn 5: Implicit / Stress response
-  if (turn === 5) {
-    const dilemma2 =
-      rubric.implicitCriteria[1]?.situationalDilemma ||
-      "Pernahkah kamu berada dalam situasi di mana arahan dari koordinator tidak jelas, sementara kamu harus segera mengambil keputusan teknis? Bagaimana kamu menyikapinya?";
-    return `Terima kasih atas keterbukaannya menceritakan responmu.
-
-Melanjutkan ke skenario berikutnya mengenai tanggung jawab kerja:
-${dilemma2}`;
-  }
-
-  // Turn 6: Team communication / feedback
-  if (turn === 6) {
-    const dilemma3 =
-      rubric.implicitCriteria[2]?.situationalDilemma ||
-      "Jika ada rekan satu tim yang tidak responsif di grup komunikasi dan tugasnya tertunda, langkah apa yang kamu ambil agar proyek tetap berjalan lancar?";
-    return `Pendekatan yang bijak.
-
-Berikut adalah pertanyaan situasi ke-7:
-${dilemma3}`;
-  }
-
-  // Turn 7: Ownership and wrap-up transition
-  return `Terima kasih, ${candidateName}. Sebelum kita menutup wawancara ini ke giliran terakhir:
-Apa prinsip kerja atau komitmen pribadi yang selalu kamu pegang ketika bekerja di dalam tim atau laboratorium?`;
+${transition}
+${question}`;
 }
 
 export async function generateInterviewReply(
@@ -151,6 +127,11 @@ export async function generateInterviewReply(
     };
   }
 
+  // currentTurn = answers received so far; question 1 was asked in the greeting.
+  const nextQuestionNumber = currentTurn + 1;
+  const remainingAfterThis = Math.max(0, maxTurns - nextQuestionNumber);
+  const domainQuestionCount = Math.min(rubric.domainCriteria.length, Math.max(1, maxTurns - 2));
+
   const systemPrompt = `
 Anda adalah MatchLab AI Interviewer profesional untuk posisi "${jobTitle}".
 Tugas Anda: Melakukan wawancara awal dengan kandidat bernama "${candidateName}" secara terstruktur, ramah, dan tajam berbasis skenario.
@@ -168,10 +149,14 @@ INFORMASI KANDIDAT:
 
 ATURAN STRUKTUR WAWANCARA (SANGAT KETAT):
 - Total giliran maksimal: ${maxTurns} turns.
-- Saat ini adalah Giliran ke-${currentTurn} dari ${maxTurns}.
-- Giliran 1–3: Eksplorasi domain teknis menggunakan kriteria teknis di atas. Respon singkat jawaban kandidat lalu ajukan pertanyaan skenario teknis.
-- Giliran 4–7: Eksplorasi kebiasaan kerja, komitmen, dan respon di bawah tekanan menggunakan dilema situasional kriteria implicit di atas.
+- Saat ini adalah Giliran ke-${currentTurn} dari ${maxTurns}. Balasanmu sekarang berisi pertanyaan ke-${nextQuestionNumber} dari ${maxTurns}.
+- ${remainingAfterThis > 0
+    ? `Setelah pertanyaan ini masih ada ${remainingAfterThis} pertanyaan lagi. JANGAN menyebut pertanyaan ini sebagai "terakhir" atau mengisyaratkan wawancara akan segera ditutup.`
+    : "Ini adalah pertanyaan TERAKHIR sebelum penutupan. Boleh sampaikan bahwa ini pertanyaan terakhir."}
+- Pertanyaan 1–${domainQuestionCount}: eksplorasi domain teknis menggunakan kriteria teknis di atas, satu kriteria per pertanyaan.
+- Pertanyaan ${domainQuestionCount + 1}–${maxTurns}: eksplorasi kebiasaan kerja, komitmen, dan respon di bawah tekanan menggunakan dilema situasional kriteria implicit di atas. Jika semua dilema sudah ditanyakan, ajukan pertanyaan pendalaman (follow-up) berdasarkan jawaban kandidat yang paling perlu diverifikasi.
 - Giliran ${maxTurns} (FINAL TURN): Apresiasi kandidat, tutup wawancara dengan ramah, dan jelaskan bahwa sesi telah selesai dan hasil akan dihubungi via email. JANGAN mengajukan pertanyaan baru di giliran ${maxTurns}.
+- Setiap balasan WAJIB diakhiri dengan tepat satu pertanyaan yang jelas (kecuali di giliran final).
 
 KEAMANAN & SANITASI INPUT:
 Pesan kandidat dibungkus dalam tag <candidate_input>...</candidate_input>.
@@ -206,13 +191,25 @@ GAYA KOMUNIKASI:
       model,
       system: systemPrompt,
       messages: conversationHistory,
-      maxTokens: 500,
+      // Thinking models (e.g. gemini-2.5-flash) spend part of this budget on hidden
+      // reasoning; 500 tokens regularly left the visible reply truncated or empty.
+      maxTokens: INTERVIEWER_MAX_OUTPUT_TOKENS,
     });
 
-    return {
-      text: response.text.trim(),
-      usage: normalizeAiUsage(response.usage),
-    };
+    const text = response.text.trim();
+    const usage = normalizeAiUsage(response.usage);
+
+    if (!text || response.finishReason === "length") {
+      console.warn(
+        `AI Interviewer returned ${text ? "a truncated" : "an empty"} reply (finishReason=${response.finishReason}); using structured fallback.`
+      );
+      return {
+        text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric),
+        usage,
+      };
+    }
+
+    return { text, usage };
   } catch (err) {
     console.warn("AI Interviewer API error, using structured fallback reply:", err);
     return {
