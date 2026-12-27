@@ -58,6 +58,16 @@ All PR #22 fixes verified working in production: background evaluation after the
 - **Cause:** counter is `Organization.applicantsUsed`; production was seeded before the seed sync fix in PR #22 (#16).
 - **Fix:** none needed in code — reseeding production corrects it.
 
+### 🟡 F10 — Unevaluated candidates ranked above evaluated ones (found on re-test)
+- **Where:** Senior Systems leaderboard after F1 was fixed: Dimas (0/8 turns, no evaluation) ranked #1 above Bagas (96).
+- **Cause:** `orderBy: { evaluation: { matchScore: "desc" } }` on an optional relation; Postgres sorts missing values first on DESC.
+- **Fix (PR #24):** rank in memory — evaluated by score desc, then unevaluated by newest application.
+
+## Re-test after deploy (PR #23)
+- ✅ All three ASE leaderboards load; legacy trait breakdowns render (e.g. "Containerization & Linux" 5/5 under Domain).
+- ✅ No React #418 on billing; invoice times in WIB.
+- ✅ "Nonaktifkan" closed the `[QA TEST]` job: badge "Nonaktif", removed from `/jobs`, apply page shows "Penerimaan Lamaran Ditutup".
+
 ## Test matrix (production, before this PR)
 
 | Account | Feature | Result |

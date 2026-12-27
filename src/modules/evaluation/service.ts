@@ -84,6 +84,22 @@ export async function evaluateCandidateTranscript(
   }
 }
 
+/**
+ * Evaluated candidates first by match score (highest first), then everyone not yet
+ * evaluated by most recent application. Done in memory because ordering by the
+ * optional `evaluation` relation in Postgres puts missing scores first on DESC.
+ */
+function rankCandidates(candidates: LeaderboardCandidate[]): LeaderboardCandidate[] {
+  return [...candidates].sort((a, b) => {
+    const scoreA = a.evaluation?.matchScore;
+    const scoreB = b.evaluation?.matchScore;
+    if (scoreA != null && scoreB != null && scoreA !== scoreB) return scoreB - scoreA;
+    if (scoreA != null && scoreB == null) return -1;
+    if (scoreA == null && scoreB != null) return 1;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+}
+
 export async function getJobLeaderboardData(
   jobId: string,
   allowedOrgId?: string
@@ -138,7 +154,7 @@ export async function getJobLeaderboardData(
       slug: job.organization.slug,
     },
     scoringRubric: rubric,
-    candidates,
+    candidates: rankCandidates(candidates),
   };
 }
 
