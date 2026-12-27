@@ -24,6 +24,12 @@ enum PlanTier {
   SME_PRO
 }
 
+/// What an invoice buys: a plan (PAY_PER_OPREC / SME_PRO) or an applicant-quota top-up.
+enum InvoiceKind {
+  PLAN
+  TOPUP
+}
+
 enum ApplicationStatus {
   REGISTERED
   IN_PROGRESS
@@ -246,6 +252,8 @@ model Invoice {
   createdById           String?
   createdBy             User?         @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   orderId               String        @unique
+  kind                  InvoiceKind   @default(PLAN)
+  /// For TOPUP: the org's plan when bought (the top-up never changes the plan).
   plan                  PlanTier
   description           String
   amount                Int // IDR, integer rupiah

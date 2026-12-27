@@ -53,17 +53,18 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
     tier: "PAY_PER_OPREC",
     name: "Pay per Oprec",
     tagline: "Bayar sekali per gelombang open recruitment.",
-    price: envInt("PLAN_OPREC_PRICE", 149_000),
+    price: envInt("PLAN_OPREC_PRICE", 250_000),
     billing: "one_time",
-    applicantQuota: envInt("PLAN_OPREC_QUOTA", 150),
+    applicantQuota: envInt("PLAN_OPREC_QUOTA", 100),
     maxActiveJobs: 3,
     maxMembers: 5,
     features: [
-      "+150 kredit pelamar (tidak hangus)",
+      "+100 kredit pelamar per event (tidak hangus)",
       "Hingga 3 lowongan aktif",
       "5 anggota tim",
-      "Wawancara AI 8 giliran",
-      "Ringkasan evaluasi & probe wawancara",
+      "AI Requirement Translator & template rubrik",
+      "Wawancara AI 8 giliran + evaluasi red/green flag",
+      "Top-up kuota bila pelamar melebihi batas",
     ],
     purchasable: true,
   },
@@ -71,23 +72,36 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
     tier: "SME_PRO",
     name: "SME Pro",
     tagline: "Untuk tim yang merekrut sepanjang tahun.",
-    price: envInt("PLAN_PRO_PRICE", 499_000),
+    price: envInt("PLAN_PRO_PRICE", 500_000),
     billing: "monthly",
-    applicantQuota: envInt("PLAN_PRO_QUOTA", 750),
+    applicantQuota: envInt("PLAN_PRO_QUOTA", 250),
     periodDays: 30,
     maxActiveJobs: null,
     maxMembers: null,
     features: [
-      "750 pelamar / bulan",
+      "250 pelamar / bulan",
       "Lowongan aktif tanpa batas",
       "Anggota tim tanpa batas",
       "Badge organisasi terverifikasi",
-      "Dukungan prioritas",
+      "Bantuan setup awal rubrik divisi",
+      "Top-up kuota bila pelamar melebihi batas",
     ],
     highlighted: true,
     purchasable: true,
   },
 };
+
+/**
+ * Applicant-quota top-up for paid plans, bought when a recruitment wave gets more applicants
+ * than the plan allows. Adds credits only; the plan, period and limits stay the same.
+ */
+export const TOPUP = {
+  name: "Top-up Kuota Pelamar",
+  price: envInt("TOPUP_PRICE", 100_000),
+  applicantQuota: envInt("TOPUP_QUOTA", 50),
+  /** Plans that may buy a top-up (an SME Pro org must also have an active period). */
+  eligibleTiers: ["PAY_PER_OPREC", "SME_PRO"] as PlanTier[],
+} as const;
 
 export const PLAN_ORDER: PlanTier[] = ["FREE", "PAY_PER_OPREC", "SME_PRO"];
 

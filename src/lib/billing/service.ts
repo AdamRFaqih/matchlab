@@ -6,8 +6,8 @@ import { getAppUrl } from "@/lib/request";
 import { recordAudit, AuditAction } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { paymentReceiptEmail } from "@/lib/email/templates";
-import { PLANS, formatIdr } from "./plans";
-import { syncSubscriptionState } from "./quota";
+import { PLANS, TOPUP, formatIdr } from "./plans";
+import { isSubscriptionExpired, syncSubscriptionState } from "./quota";
 import {
   createSnapTransaction,
   getTransactionStatus,
@@ -27,42 +27,74 @@ export interface CheckoutResult {
   snapToken: string;
 }
 
+/** A checkout was refused for a reason the user can act on; its message is safe to show. */
+export class CheckoutError extends Error {}
+
+/** What a checkout sells: a plan, or an applicant-quota top-up for the org's current paid plan. */
+export type CheckoutProduct = { kind: "PLAN"; plan: PlanTier } | { kind: "TOPUP" };
+
 /**
  * Creates a PENDING invoice and a Midtrans Snap transaction. Caller must have already
  * authorized the user as ORG_ADMIN of `organizationId`.
  */
 export async function createCheckout(params: {
   organizationId: string;
-  plan: PlanTier;
+  product: CheckoutProduct;
   user: { id: string; name: string; email: string };
 }): Promise<CheckoutResult> {
-  const plan = PLANS[params.plan];
-  if (!plan?.purchasable) throw new Error("Paket ini tidak dapat dibeli.");
   if (!isMidtransConfigured()) {
-    throw new Error("Pembayaran belum dikonfigurasi (MIDTRANS_SERVER_KEY). Hubungi administrator.");
+    throw new CheckoutError("Pembayaran belum dikonfigurasi (MIDTRANS_SERVER_KEY). Hubungi administrator.");
   }
 
+  await syncSubscriptionState(params.organizationId);
   const org = await db.organization.findUnique({
     where: { id: params.organizationId },
-    select: { id: true, name: true, billingEmail: true, isSuspended: true },
+    select: { id: true, name: true, billingEmail: true, isSuspended: true, planTier: true, currentPeriodEnd: true },
   });
-  if (!org) throw new Error("Organisasi tidak ditemukan.");
-  if (org.isSuspended) throw new Error("Organisasi sedang ditangguhkan.");
+  if (!org) throw new CheckoutError("Organisasi tidak ditemukan.");
+  if (org.isSuspended) throw new CheckoutError("Organisasi sedang ditangguhkan.");
+
+  let offer: { tier: PlanTier; description: string; price: number; quota: number; periodDays: number | null };
+  if (params.product.kind === "TOPUP") {
+    if (!TOPUP.eligibleTiers.includes(org.planTier) || isSubscriptionExpired(org)) {
+      throw new CheckoutError("Top-up kuota hanya tersedia untuk paket Pay per Oprec atau SME Pro yang aktif.");
+    }
+    offer = {
+      tier: org.planTier,
+      description: `${TOPUP.name} — +${TOPUP.applicantQuota} pelamar`,
+      price: TOPUP.price,
+      quota: TOPUP.applicantQuota,
+      periodDays: null,
+    };
+  } else {
+    const plan = PLANS[params.product.plan];
+    if (!plan?.purchasable) throw new CheckoutError("Paket ini tidak dapat dibeli.");
+    offer = {
+      tier: plan.tier,
+      description:
+        plan.billing === "monthly"
+          ? `${plan.name} — ${plan.periodDays} hari`
+          : `${plan.name} — ${plan.applicantQuota} kredit pelamar`,
+      price: plan.price,
+      quota: plan.applicantQuota,
+      periodDays: plan.periodDays ?? null,
+    };
+  }
 
   const orderId = generateOrderId();
-  const description =
-    plan.billing === "monthly" ? `${plan.name} — ${plan.periodDays} hari` : `${plan.name} — ${plan.applicantQuota} kredit pelamar`;
+  const description = offer.description;
 
   const invoice = await db.invoice.create({
     data: {
       organizationId: org.id,
       createdById: params.user.id,
       orderId,
-      plan: plan.tier,
+      kind: params.product.kind,
+      plan: offer.tier,
       description,
-      amount: plan.price,
-      quotaGranted: plan.applicantQuota,
-      periodDays: plan.periodDays ?? null,
+      amount: offer.price,
+      quotaGranted: offer.quota,
+      periodDays: offer.periodDays,
       status: "PENDING",
     },
   });
@@ -70,8 +102,13 @@ export async function createCheckout(params: {
   try {
     const snap = await createSnapTransaction({
       orderId,
-      grossAmount: plan.price,
-      item: { id: plan.tier, name: description, price: plan.price, quantity: 1 },
+      grossAmount: offer.price,
+      item: {
+        id: params.product.kind === "TOPUP" ? "TOPUP" : offer.tier,
+        name: description,
+        price: offer.price,
+        quantity: 1,
+      },
       customer: { firstName: params.user.name, email: org.billingEmail || params.user.email },
       finishUrl: `${getAppUrl()}/dashboard/billing?order_id=${encodeURIComponent(orderId)}`,
     });
@@ -88,7 +125,7 @@ export async function createCheckout(params: {
       organizationId: org.id,
       targetType: "Invoice",
       targetId: invoice.id,
-      metadata: { orderId, plan: plan.tier, amount: plan.price },
+      metadata: { orderId, kind: params.product.kind, plan: offer.tier, amount: offer.price },
     });
 
     return { invoiceId: invoice.id, orderId, redirectUrl: snap.redirectUrl, snapToken: snap.token };
@@ -164,7 +201,13 @@ export async function applyPaymentStatus(notification: MidtransNotification): Pr
     const now = new Date();
     const proActive = org.planTier === "SME_PRO" && org.currentPeriodEnd && org.currentPeriodEnd > now;
 
-    if (invoice.plan === "SME_PRO") {
+    if (invoice.kind === "TOPUP") {
+      // A top-up only adds credits: the plan, period and limits stay as they are.
+      await tx.organization.update({
+        where: { id: org.id },
+        data: { applicantQuota: { increment: invoice.quotaGranted } },
+      });
+    } else if (invoice.plan === "SME_PRO") {
       const base = proActive && org.currentPeriodEnd ? org.currentPeriodEnd : now;
       const periodEnd = new Date(base.getTime() + (invoice.periodDays ?? 30) * 24 * 60 * 60 * 1000);
       const carry = Math.max(0, org.applicantQuota - org.applicantsUsed);
@@ -195,7 +238,7 @@ export async function applyPaymentStatus(notification: MidtransNotification): Pr
       organizationId: invoice.organizationId,
       targetType: "Invoice",
       targetId: invoice.id,
-      metadata: { orderId: invoice.orderId, plan: invoice.plan, amount: invoice.amount, quotaGranted: invoice.quotaGranted },
+      metadata: { orderId: invoice.orderId, kind: invoice.kind, plan: invoice.plan, amount: invoice.amount, quotaGranted: invoice.quotaGranted },
       ipAddress: null,
     });
 
@@ -269,7 +312,8 @@ async function applyRefund(
     const quotaToRemove =
       Math.round(invoice.quotaGranted * ratio(newRefunded)) -
       Math.round(invoice.quotaGranted * ratio(prevRefunded));
-    const periodDays = invoice.plan === "SME_PRO" ? (invoice.periodDays ?? 30) : 0;
+    const isPlanPurchase = invoice.kind === "PLAN";
+    const periodDays = isPlanPurchase && invoice.plan === "SME_PRO" ? (invoice.periodDays ?? 30) : 0;
     const daysToRemove =
       Math.round(periodDays * ratio(newRefunded)) - Math.round(periodDays * ratio(prevRefunded));
 
@@ -278,15 +322,21 @@ async function applyRefund(
       applicantQuota: Math.max(org.applicantsUsed, org.applicantQuota - quotaToRemove),
     };
 
-    if (invoice.plan === "SME_PRO" && daysToRemove > 0 && org.currentPeriodEnd) {
+    if (daysToRemove > 0 && org.currentPeriodEnd) {
       data.currentPeriodEnd = new Date(org.currentPeriodEnd.getTime() - daysToRemove * DAY_MS);
     }
 
-    if (invoice.plan === "PAY_PER_OPREC" && org.planTier === "PAY_PER_OPREC" && newRefunded >= invoice.amount) {
+    if (
+      isPlanPurchase &&
+      invoice.plan === "PAY_PER_OPREC" &&
+      org.planTier === "PAY_PER_OPREC" &&
+      newRefunded >= invoice.amount
+    ) {
       const otherPaid = await tx.invoice.count({
         where: {
           organizationId: org.id,
           id: { not: invoice.id },
+          kind: "PLAN",
           fulfilledAt: { not: null },
           status: "PAID",
         },
@@ -307,6 +357,7 @@ async function applyRefund(
       targetId: invoice.id,
       metadata: {
         orderId: invoice.orderId,
+        kind: invoice.kind,
         plan: invoice.plan,
         partial: reversal.newRefunded < invoice.amount,
         refundedAmount: reversal.newRefunded,

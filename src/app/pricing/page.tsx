@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, Sparkles, HelpCircle, ArrowRight } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { PLANS, PLAN_ORDER, formatIdr } from "@/lib/billing/plans";
+import { PLANS, PLAN_ORDER, TOPUP, formatIdr } from "@/lib/billing/plans";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { buttonVariants } from "@/components/ui/button";
@@ -174,6 +174,16 @@ export default async function PricingPage() {
                 </h4>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Tidak. Kuota Pay per Oprec bersifat permanen dan tidak hangus hingga seluruh slot pelamar digunakan.
+                </p>
+              </div>
+
+              <div className="bg-card border p-5 rounded-2xl space-y-2">
+                <h4 className="font-semibold flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-primary shrink-0" />
+                  Bagaimana jika pelamar melebihi kuota paket?
+                </h4>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Pengguna Pay per Oprec dan SME Pro dapat membeli Top-up Kuota: +{TOPUP.applicantQuota} pelamar seharga {formatIdr(TOPUP.price)}, tanpa mengubah paket atau periode langganan.
                 </p>
               </div>
 

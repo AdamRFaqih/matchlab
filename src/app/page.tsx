@@ -41,14 +41,14 @@ export default async function HomePage() {
             </div>
 
             <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight max-w-4xl mx-auto leading-[1.1]">
-              Screening Rekrutmen Cerdas dengan{" "}
+              Pencari Jodoh Talenta Berbasis AI untuk{" "}
               <span className="bg-gradient-to-r from-primary via-indigo-600 to-purple-600 bg-clip-text text-transparent">
-                Wawancara AI
+                Organisasi Tanpa HR
               </span>
             </h1>
 
             <p className="text-base sm:text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-              Ubah deskripsi santai menjadi rubrik terstruktur. Biarkan AI mewawancarai ratusan pelamar secara interaktif dan rangkum kecocokan kompetensi tanpa bias.
+              Ceritakan kebutuhan divisi dengan bahasa santai. AI menyusun rubrik, menguji teknis dan menggali kebiasaan kerja pelamar lewat wawancara interaktif, lalu menyerahkan shortlist lengkap dengan match rate serta red/green flag. Untuk lab, UKM, kepanitiaan, dan startup yang tidak punya divisi HR.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
@@ -151,7 +151,7 @@ export default async function HomePage() {
                 Fitur Unggulan
               </h2>
               <h3 className="text-3xl font-extrabold tracking-tight">
-                Didesain Khusus untuk Standar SaaS Perusahaan
+                Dirancang untuk Tim yang Merekrut Tanpa Divisi HR
               </h3>
             </div>
 
