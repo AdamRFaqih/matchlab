@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { CandidateApplicationItem } from "../types";
 import { cn } from "@/lib/utils";
+import { formatDate } from "@/lib/format-date";
 
 interface CandidateApplicationsListProps {
   applications: CandidateApplicationItem[];
@@ -166,11 +167,7 @@ export function CandidateApplicationsList({
                           )}
                           <span>•</span>
                           <span>
-                            {new Date(app.appliedAt).toLocaleDateString("id-ID", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
+                            {formatDate(app.appliedAt, "medium")}
                           </span>
                         </div>
                       </div>

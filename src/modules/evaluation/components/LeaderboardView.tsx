@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineMarkdown } from "@/components/chat/InlineMarkdown";
 import { useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import {
   updateCandidateStatusAction,
   evaluateCandidateAction,
 } from "../actions";
+import { formatDate, formatTime } from "@/lib/format-date";
 
 interface LeaderboardViewProps {
   initialData: JobLeaderboardData;
@@ -571,7 +573,7 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
                   </button>
 
                   <span className="text-[11px] text-muted-foreground">
-                    Terdaftar: {new Date(candidate.createdAt).toLocaleDateString("id-ID")}
+                    Terdaftar: {formatDate(candidate.createdAt)}
                   </span>
                 </div>
 
@@ -605,16 +607,15 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
                                   : "bg-primary text-primary-foreground"
                               }`}
                             >
-                              <div className="whitespace-pre-wrap">{m.content}</div>
+                              <div className="whitespace-pre-wrap">
+                                {isAssistant ? <InlineMarkdown text={m.content} /> : m.content}
+                              </div>
                               <div
                                 className={`text-[10px] mt-1 opacity-60 ${
                                   isAssistant ? "text-muted-foreground" : "text-primary-foreground text-right"
                                 }`}
                               >
-                                {new Date(m.timestamp).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
+                                {formatTime(m.timestamp)}
                               </div>
                             </div>
 

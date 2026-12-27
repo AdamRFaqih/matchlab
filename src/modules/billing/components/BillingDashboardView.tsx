@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { PLANS, PLAN_ORDER, formatIdr } from "@/lib/billing/plans";
 import type { QuotaSummary } from "@/lib/billing/quota";
 import { checkoutPlanAction } from "../actions";
+import { formatDate, formatDateTime } from "@/lib/format-date";
 
 interface InvoiceItem {
   id: string;
@@ -219,7 +220,7 @@ export function BillingDashboardView({
               </div>
               <CardDescription className="text-xs mt-1">
                 {quota.planTier === "SME_PRO" && quota.currentPeriodEnd
-                  ? `Periode langganan aktif hingga ${new Date(quota.currentPeriodEnd).toLocaleDateString("id-ID")}`
+                  ? `Periode langganan aktif hingga ${formatDate(quota.currentPeriodEnd)}`
                   : "Kuota dihitung berdasarkan jumlah kandidat yang memulai wawancara AI."}
               </CardDescription>
             </div>
@@ -366,8 +367,8 @@ export function BillingDashboardView({
                     </div>
                     <div className="text-muted-foreground text-[11px] mt-0.5">
                       {inv.description} • Dibuat:{" "}
-                      {new Date(inv.createdAt).toLocaleString("id-ID")}
-                      {inv.paidAt && ` • Dibayar: ${new Date(inv.paidAt).toLocaleDateString("id-ID")}`}
+                      {formatDateTime(inv.createdAt)}
+                      {inv.paidAt && ` • Dibayar: ${formatDate(inv.paidAt)}`}
                     </div>
                   </div>
 

@@ -19,7 +19,8 @@ import type {
   TranslateRequirementsResult,
 } from "./types";
 
-class PlanLimitError extends Error {}
+/** A plan limit (e.g. max active jobs) blocked the change; its message is safe to show users. */
+export class PlanLimitError extends Error {}
 
 export async function translateRequirements(
   rawPrompt: string,
@@ -31,6 +32,13 @@ export async function translateRequirements(
       success: false,
       error: "Deskripsi kebutuhan minimal 10 karakter agar AI dapat menganalisis konteks posisi.",
     };
+  }
+
+  // Fail fast before spending AI tokens: a rubric for a job the plan can't publish is wasted.
+  // (Saving re-checks under the org lock, so this is only an early, advisory check.)
+  const jobLimitError = await checkActiveJobLimit(organizationId);
+  if (jobLimitError) {
+    return { success: false, error: jobLimitError };
   }
 
   // Rate limit translations to prevent abuse: 30 calls per hour per organization
@@ -160,7 +168,7 @@ export async function toggleJobActive(
   if (isActive) {
     await withOrganizationLock(organizationId, async (tx) => {
       const limitError = await checkActiveJobLimit(organizationId, tx);
-      if (limitError) throw new Error(limitError);
+      if (limitError) throw new PlanLimitError(limitError);
       await setJobActiveState(jobId, organizationId, isActive, tx);
     });
   } else {

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { formatDateTime } from "@/lib/format-date";
 
 export const metadata: Metadata = {
   title: "Audit Log Platform",
@@ -151,7 +152,7 @@ export default async function SuperAdminAuditPage(props: {
                   logs.map((log) => (
                     <tr key={log.id} className="hover:bg-muted/20 transition-colors">
                       <td className="py-3 px-4 align-top whitespace-nowrap text-muted-foreground">
-                        {new Date(log.createdAt).toLocaleString("id-ID")}
+                        {formatDateTime(log.createdAt)}
                       </td>
 
                       <td className="py-3 px-4 align-top">
