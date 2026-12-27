@@ -25,7 +25,10 @@ export interface GenerateInterviewReplyResult {
   usage: AiUsage;
 }
 
-const INTERVIEWER_MAX_OUTPUT_TOKENS = 2048;
+// Ceiling, not a target: thinking models count hidden reasoning against it, and that grows with
+// the transcript. At 2048, production interviews on 27 Dec 2026 hit the cap from turn 6 onward
+// (finishReason "length"), so every late turn fell back to the scripted question.
+const INTERVIEWER_MAX_OUTPUT_TOKENS = 8192;
 
 export function sanitizeCandidateInput(input: string): string {
   // Truncate to 1200 characters
@@ -86,7 +89,8 @@ function getFallbackReply(
   candidateName: string,
   turn: number,
   maxTurns: number,
-  rubric: ScoringRubric
+  rubric: ScoringRubric,
+  askedSoFar: string[] = []
 ): string {
   if (turn >= maxTurns) {
     return `Terima kasih banyak atas waktu dan jawaban-jawabanmu, ${candidateName}! Sesi wawancara awal ini telah selesai.
@@ -97,9 +101,16 @@ Jawabanmu telah tersimpan dengan aman dan akan segera dievaluasi oleh tim penila
   const domainProbes = rubric.domainCriteria.slice(1).map((d) => d.probeQuestion);
   const dilemmas = rubric.implicitCriteria.map((im) => im.situationalDilemma);
   const queue = [...domainProbes, ...dilemmas, ...GENERIC_FOLLOW_UPS];
-  const question = queue[(turn - 1) % queue.length];
+  // Never repeat a question the transcript already contains (the AI may have asked it, or an
+  // earlier fallback did). Without a transcript this walks the queue in turn order.
+  const asked = (q: string) => askedSoFar.some((m) => m.includes(q));
+  const question =
+    askedSoFar.length > 0
+      ? queue.find((q) => !asked(q)) ?? queue[(turn - 1) % queue.length]
+      : queue[(turn - 1) % queue.length];
 
-  const enteringImplicit = turn - 1 === domainProbes.length;
+  const enteringImplicit =
+    dilemmas.includes(question) && !dilemmas.some((d) => d !== question && asked(d));
   const isLastQuestion = turn + 1 >= maxTurns;
 
   const lead = enteringImplicit
@@ -129,9 +140,11 @@ export async function generateInterviewReply(
     candidateMessage,
   } = params;
 
+  const askedSoFar = messages.filter((m) => m.role === "assistant").map((m) => m.content);
+
   if (currentTurn >= maxTurns) {
     return {
-      text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric),
+      text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric, askedSoFar),
       usage: EMPTY_AI_USAGE,
     };
   }
@@ -140,7 +153,7 @@ export async function generateInterviewReply(
 
   if (!model) {
     return {
-      text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric),
+      text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric, askedSoFar),
       usage: EMPTY_AI_USAGE,
     };
   }
@@ -231,7 +244,7 @@ GAYA KOMUNIKASI:
         `AI Interviewer returned ${text ? "a truncated" : "an empty"} reply (finishReason=${response.finishReason}); using structured fallback.`
       );
       return {
-        text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric),
+        text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric, askedSoFar),
         usage,
       };
     }
@@ -240,7 +253,7 @@ GAYA KOMUNIKASI:
   } catch (err) {
     console.warn("AI Interviewer API error, using structured fallback reply:", err);
     return {
-      text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric),
+      text: getFallbackReply(candidateName, currentTurn, maxTurns, rubric, askedSoFar),
       usage: EMPTY_AI_USAGE,
     };
   }
