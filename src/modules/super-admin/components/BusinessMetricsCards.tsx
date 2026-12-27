@@ -8,15 +8,19 @@ interface MetricProps {
   label: string;
   value: string;
   target: string;
-  /** null = not enough data to judge. */
+  /** null = not enough data to judge, or no numeric target (see `hasData`). */
   onTarget: boolean | null;
+  /** For a metric without a numeric target: whether a value exists yet. */
+  hasData?: boolean;
   detail: string;
 }
 
-function Metric({ label, value, target, onTarget, detail }: MetricProps) {
+function Metric({ label, value, target, onTarget, hasData, detail }: MetricProps) {
   const status =
     onTarget === null
-      ? { text: "Belum ada data", className: "bg-muted text-muted-foreground" }
+      ? hasData
+        ? { text: "Dipantau", className: "bg-sky-500/10 text-sky-700 dark:text-sky-300" }
+        : { text: "Belum ada data", className: "bg-muted text-muted-foreground" }
       : onTarget
       ? { text: "Sesuai target", className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
       : { text: "Di bawah target", className: "bg-amber-500/10 text-amber-700 dark:text-amber-300" };
@@ -84,6 +88,7 @@ export function BusinessMetricsCards({ metrics }: { metrics: BusinessMetrics }) 
           value={metrics.shortlistAcceptanceRate === null ? "—" : pct(metrics.shortlistAcceptanceRate)}
           target="Naik dari waktu ke waktu"
           onTarget={null}
+          hasData={metrics.shortlistAcceptanceRate !== null}
           detail={`Keputusan tim yang sejalan dengan rekomendasi AI (skor ≥ ${AI_RECOMMENDED_MIN_SCORE}), dari ${metrics.decisionsCount} keputusan.`}
         />
       </CardContent>

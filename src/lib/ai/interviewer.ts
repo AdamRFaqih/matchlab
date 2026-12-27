@@ -35,23 +35,20 @@ export function sanitizeCandidateInput(input: string): string {
 }
 
 /**
- * Cost control (target: AI cost <= Rp300 per candidate). Hidden "thinking" tokens are billed as
- * output on every turn, and the interviewer only needs to ask the next scripted question. Gemini
- * Flash models accept a thinking budget of 0; Pro models do not, so they are left alone.
- * Override with AI_INTERVIEWER_THINKING_BUDGET (e.g. 1024), or "default" to let the model decide.
+ * Optional cost control (target: AI cost <= Rp300 per candidate). Hidden "thinking" tokens are
+ * billed as output on every turn. Off by default: on 27 Dec 2026 a production interview with
+ * gemini-2.5-flash at budget 0 called a turn-3 question "terakhir" and fell back once, while the
+ * same flow with thinking on was clean. Set AI_INTERVIEWER_THINKING_BUDGET to a token count
+ * (e.g. 512) to cap it; Gemini Pro models reject 0.
  */
-function interviewerProviderOptions(modelId: string) {
+function interviewerProviderOptions() {
   const raw = process.env.AI_INTERVIEWER_THINKING_BUDGET?.trim();
-  if (raw === "default") return undefined;
-  const configured = raw ? Number(raw) : NaN;
-  let budget: number;
-  if (Number.isFinite(configured) && configured >= 0) budget = Math.floor(configured);
-  else if (/gemini-2\.5-flash/i.test(modelId)) budget = 0;
-  else return undefined;
+  const budget = raw ? Number(raw) : NaN;
+  if (!Number.isFinite(budget) || budget < 0) return undefined;
   // Each provider reads only its own key: Google AI directly, or Gemini through OpenRouter.
   return {
-    google: { thinkingConfig: { thinkingBudget: budget } },
-    openrouter: { reasoning: { max_tokens: budget } },
+    google: { thinkingConfig: { thinkingBudget: Math.floor(budget) } },
+    openrouter: { reasoning: { max_tokens: Math.floor(budget) } },
   };
 }
 
@@ -216,7 +213,7 @@ GAYA KOMUNIKASI:
       // reasoning; 500 tokens regularly left the visible reply truncated or empty.
       maxTokens: INTERVIEWER_MAX_OUTPUT_TOKENS,
     };
-    const providerOptions = interviewerProviderOptions(model.modelId);
+    const providerOptions = interviewerProviderOptions();
     const response = providerOptions
       ? await generateText({ ...request, providerOptions }).catch((err) => {
           // A provider that rejects the thinking override must not push every turn to the
