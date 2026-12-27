@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import type { PlanTier } from "@prisma/client";
 import { recordAudit, AuditAction } from "@/lib/audit";
 import { revokeAllUserSessions } from "@/lib/auth/session";
-import type { SuperAdminDashboardData, CompanyItem, UserItem } from "./types";
+import { AI_RECOMMENDED_MIN_SCORE } from "@/lib/business-targets";
+import type { SuperAdminDashboardData, CompanyItem, UserItem, BusinessMetrics } from "./types";
 
 /**
  * Estimated token cost in Rupiah (IDR).
@@ -28,6 +29,10 @@ export async function getSuperAdminDashboardData(): Promise<SuperAdminDashboardD
     paidInvoicesAgg,
     paidThisMonthAgg,
     payingOrgsCount,
+    interviewsStarted,
+    interviewsCompleted,
+    decidedEvaluations,
+    payersThisMonth,
   ] = await Promise.all([
     db.organization.findMany({
       include: {
@@ -78,11 +83,40 @@ export async function getSuperAdminDashboardData(): Promise<SuperAdminDashboardD
     db.organization.count({
       where: { planTier: { not: "FREE" } },
     }),
+    db.interviewSession.count(),
+    db.interviewSession.count({ where: { completedAt: { not: null } } }),
+    db.evaluation.findMany({
+      where: { application: { status: { in: ["SHORTLISTED", "REJECTED"] } } },
+      select: { matchScore: true, application: { select: { status: true } } },
+    }),
+    db.invoice.groupBy({
+      by: ["organizationId"],
+      where: { status: "PAID", paidAt: { gte: startOfMonth } },
+    }),
   ]);
 
   const totalSessionTokens = sessionAgg._sum.totalTokensUsed || 0;
   const totalEvalTokens = evalAgg._sum.evalTokensUsed || 0;
   const totalTokensUsed = totalSessionTokens + totalEvalTokens;
+
+  // The decision agrees with the AI when a recommended candidate is shortlisted or a
+  // non-recommended one is rejected.
+  const agreements = decidedEvaluations.filter(
+    (e) => (e.matchScore >= AI_RECOMMENDED_MIN_SCORE) === (e.application.status === "SHORTLISTED")
+  ).length;
+  const revenueThisMonthIdr = paidThisMonthAgg._sum.amount || 0;
+  const businessMetrics: BusinessMetrics = {
+    interviewsStarted,
+    interviewsCompleted,
+    completionRate: interviewsStarted > 0 ? interviewsCompleted / interviewsStarted : null,
+    aiCostPerCandidateIdr:
+      interviewsStarted > 0 ? Math.round(calculateIdrCost(totalTokensUsed) / interviewsStarted) : null,
+    decisionsCount: decidedEvaluations.length,
+    shortlistAcceptanceRate: decidedEvaluations.length > 0 ? agreements / decidedEvaluations.length : null,
+    customersPaidThisMonth: payersThisMonth.length,
+    blendedArpuThisMonthIdr:
+      payersThisMonth.length > 0 ? Math.round(revenueThisMonthIdr / payersThisMonth.length) : null,
+  };
 
   const totalJobSeekers = users.filter((u) => u.systemRole === "JOB_SEEKER").length;
 
@@ -127,9 +161,10 @@ export async function getSuperAdminDashboardData(): Promise<SuperAdminDashboardD
       totalTokensUsed,
       estimatedIdrCost: calculateIdrCost(totalTokensUsed),
       totalRevenueIdr: paidInvoicesAgg._sum.amount || 0,
-      revenueThisMonthIdr: paidThisMonthAgg._sum.amount || 0,
+      revenueThisMonthIdr,
       payingOrgsCount,
     },
+    businessMetrics,
     companies,
     users: formattedUsers,
   };

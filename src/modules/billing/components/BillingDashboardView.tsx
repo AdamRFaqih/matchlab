@@ -13,14 +13,15 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
+  PackagePlus,
 } from "lucide-react";
 import type { PlanTier, InvoiceStatus } from "@prisma/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PLANS, PLAN_ORDER, formatIdr } from "@/lib/billing/plans";
+import { PLANS, PLAN_ORDER, TOPUP, formatIdr } from "@/lib/billing/plans";
 import type { QuotaSummary } from "@/lib/billing/quota";
-import { checkoutPlanAction } from "../actions";
+import { checkoutPlanAction, checkoutTopUpAction } from "../actions";
 import { formatDate, formatDateTime } from "@/lib/format-date";
 
 interface InvoiceItem {
@@ -123,10 +124,12 @@ export function BillingDashboardView({
     [router, snapConfig]
   );
 
-  const handleCheckout = (tier: PlanTier) => {
+  const canTopUp = TOPUP.eligibleTiers.includes(quota.planTier) && !quota.isExpired;
+
+  const handleCheckout = (tier: PlanTier | "TOPUP") => {
     setErrorMessage(null);
     startTransition(async () => {
-      const res = await checkoutPlanAction(tier);
+      const res = tier === "TOPUP" ? await checkoutTopUpAction() : await checkoutPlanAction(tier);
       if (!res.success) {
         setErrorMessage(res.error || "Gagal membuka gerbang pembayaran.");
         return;
@@ -324,6 +327,38 @@ export function BillingDashboardView({
             );
           })}
         </div>
+
+        {/* Quota top-up add-on (paid plans only) */}
+        <Card className="rounded-2xl border-dashed">
+          <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-6">
+            <div className="flex items-start gap-3">
+              <PackagePlus className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+              <div>
+                <span className="text-sm font-semibold block">
+                  {TOPUP.name}: +{TOPUP.applicantQuota} pelamar seharga {formatIdr(TOPUP.price)}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {canTopUp
+                    ? "Untuk gelombang rekrutmen yang pelamarnya melebihi kuota paket. Paket dan periode tidak berubah."
+                    : "Tersedia setelah berlangganan Pay per Oprec atau SME Pro yang aktif."}
+                </span>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => handleCheckout("TOPUP")}
+              disabled={isPending || !midtransReady || !canTopUp}
+              className="gap-2 text-xs shrink-0"
+            >
+              {isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CreditCard className="w-3.5 h-3.5" />
+              )}
+              Beli Top-up
+            </Button>
+          </CardContent>
+        </Card>
       </div>
 
       {/* 3. Invoices History */}

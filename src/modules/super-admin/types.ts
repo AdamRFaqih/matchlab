@@ -11,6 +11,20 @@ export interface SuperAdminKpi {
   payingOrgsCount: number;
 }
 
+/** Lean Canvas key metrics. Rates are 0–1; null when there is no data yet. */
+export interface BusinessMetrics {
+  interviewsStarted: number;
+  interviewsCompleted: number;
+  completionRate: number | null;
+  aiCostPerCandidateIdr: number | null;
+  /** Human shortlist/reject decisions on evaluated candidates. */
+  decisionsCount: number;
+  /** Share of those decisions that match the AI recommendation. */
+  shortlistAcceptanceRate: number | null;
+  customersPaidThisMonth: number;
+  blendedArpuThisMonthIdr: number | null;
+}
+
 export interface CompanyItem {
   id: string;
   name: string;
@@ -46,6 +60,7 @@ export interface UserItem {
 
 export interface SuperAdminDashboardData {
   kpis: SuperAdminKpi;
+  businessMetrics: BusinessMetrics;
   companies: CompanyItem[];
   users: UserItem[];
 }

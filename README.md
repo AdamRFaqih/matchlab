@@ -40,12 +40,13 @@ MatchLab offers three pricing tiers tailored for the Indonesian market with bill
 
 | Feature | Free (`FREE`) | Pay-per-Oprec (`PAY_PER_OPREC`) | SME Pro (`SME_PRO`) |
 | :--- | :--- | :--- | :--- |
-| **Harga** | **Rp 0** | **Rp 149.000** / oprec | **Rp 499.000** / bulan |
-| **Kuota Pelamar** | 20 pelamar | 150 pelamar / paket | 750 pelamar / bulan |
+| **Harga** | **Rp 0** | **Rp 250.000** / event | **Rp 500.000** / bulan |
+| **Kuota Pelamar** | 20 pelamar | 100 pelamar / event | 250 pelamar / bulan |
 | **Lowongan Aktif** | Maks. 1 lowongan | Maks. 3 lowongan | Unlimited |
 | **Anggota Tim** | Maks. 2 anggota | Maks. 5 anggota | Unlimited |
 | **Payment Gateway** | — | Midtrans Snap (QRIS, VA, Kartu) | Midtrans Snap (QRIS, VA, Kartu) |
 | **Siklus Kuota** | One-time allowance | Akumulatif per pembelian | Reset 30 hari |
+| **Top-up Kuota** | — | Rp 100.000 / +50 pelamar | Rp 100.000 / +50 pelamar |
 | **Cocok Untuk** | Uji coba lab & UMKM baru | Rekrutmen batch/musiman (UKM/Event) | Perusahaan & lab riset aktif |
 
 ---

@@ -34,6 +34,27 @@ export function sanitizeCandidateInput(input: string): string {
   return `<candidate_input>\n${trimmed}\n</candidate_input>`;
 }
 
+/**
+ * Cost control (target: AI cost <= Rp300 per candidate). Hidden "thinking" tokens are billed as
+ * output on every turn, and the interviewer only needs to ask the next scripted question. Gemini
+ * Flash models accept a thinking budget of 0; Pro models do not, so they are left alone.
+ * Override with AI_INTERVIEWER_THINKING_BUDGET (e.g. 1024), or "default" to let the model decide.
+ */
+function interviewerProviderOptions(modelId: string) {
+  const raw = process.env.AI_INTERVIEWER_THINKING_BUDGET?.trim();
+  if (raw === "default") return undefined;
+  const configured = raw ? Number(raw) : NaN;
+  let budget: number;
+  if (Number.isFinite(configured) && configured >= 0) budget = Math.floor(configured);
+  else if (/gemini-2\.5-flash/i.test(modelId)) budget = 0;
+  else return undefined;
+  // Each provider reads only its own key: Google AI directly, or Gemini through OpenRouter.
+  return {
+    google: { thinkingConfig: { thinkingBudget: budget } },
+    openrouter: { reasoning: { max_tokens: budget } },
+  };
+}
+
 export function getInitialGreetingMessage(
   jobTitle: string,
   candidateName: string,
@@ -187,14 +208,23 @@ GAYA KOMUNIKASI:
   });
 
   try {
-    const response = await generateText({
+    const request = {
       model,
       system: systemPrompt,
       messages: conversationHistory,
       // Thinking models (e.g. gemini-2.5-flash) spend part of this budget on hidden
       // reasoning; 500 tokens regularly left the visible reply truncated or empty.
       maxTokens: INTERVIEWER_MAX_OUTPUT_TOKENS,
-    });
+    };
+    const providerOptions = interviewerProviderOptions(model.modelId);
+    const response = providerOptions
+      ? await generateText({ ...request, providerOptions }).catch((err) => {
+          // A provider that rejects the thinking override must not push every turn to the
+          // scripted fallback: retry once with the model's default settings.
+          console.warn("AI Interviewer rejected the thinking budget; retrying without it:", err);
+          return generateText(request);
+        })
+      : await generateText(request);
 
     const text = response.text.trim();
     const usage = normalizeAiUsage(response.usage);

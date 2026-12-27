@@ -28,7 +28,9 @@ import {
   ShieldCheck,
   AlertCircle,
   ExternalLink,
+  LayoutTemplate,
 } from "lucide-react";
+import { RUBRIC_TEMPLATES } from "@/lib/ai/rubric-templates";
 import {
   translateRequirementsAction,
   saveJobRequisitionAction,
@@ -113,6 +115,16 @@ export function JobRequisitionForm({
   };
 
   // Handle Weight adjustment with auto-balance
+  // Ready-made rubric: fills the editor directly, no AI call (and no token cost).
+  const handleUseTemplate = (templateId: string) => {
+    const template = RUBRIC_TEMPLATES.find((t) => t.id === templateId);
+    if (!template) return;
+    setErrorMessage(null);
+    setTitle(template.title);
+    setRawPrompt(template.description);
+    setRubric(structuredClone(template.rubric));
+  };
+
   const handleDomainWeightChange = (newDomainWeight: number) => {
     const clampedDomain = Math.min(Math.max(newDomainWeight, 10), 90);
     const implicit = 100 - clampedDomain;
@@ -203,7 +215,7 @@ export function JobRequisitionForm({
       return;
     }
     if (!rubric) {
-      setErrorMessage("Silakan terjemahkan kebutuhan dengan AI terlebih dahulu.");
+      setErrorMessage("Generate rubrik dengan AI atau pilih template terlebih dahulu.");
       return;
     }
 
@@ -411,6 +423,37 @@ export function JobRequisitionForm({
                   </>
                 )}
               </Button>
+
+              <Separator />
+
+              {/* Rubric template library */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <LayoutTemplate className="w-4 h-4 text-primary" />
+                  <span className="text-sm font-semibold">Atau mulai dari template rubrik</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Standar penilaian siap pakai yang bisa langsung kamu edit. Tidak memakai AI Translator.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {RUBRIC_TEMPLATES.map((template) => (
+                    <button
+                      key={template.id}
+                      type="button"
+                      onClick={() => handleUseTemplate(template.id)}
+                      className="text-left rounded-md border p-3 hover:border-primary/50 hover:bg-muted/50 transition-colors"
+                    >
+                      <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {template.category}
+                      </span>
+                      <span className="block text-sm font-semibold mt-0.5">{template.title}</span>
+                      <span className="block text-xs text-muted-foreground mt-1 line-clamp-2">
+                        {template.description}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </CardContent>
           </Card>
 

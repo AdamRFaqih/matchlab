@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { PrismaClient, PlanTier, SystemRole, OrgRole, ApplicationStatus, InvoiceStatus } from "@prisma/client";
+import { PrismaClient, PlanTier, SystemRole, OrgRole, ApplicationStatus, InvoiceStatus, InvoiceKind } from "@prisma/client";
 import { ScoringRubricSchema, CandidateEvaluationSchema } from "../src/lib/ai/schemas";
 
 /**
@@ -390,7 +390,7 @@ async function main() {
     update: {
       name: "ASE Research Lab",
       planTier: PlanTier.SME_PRO,
-      applicantQuota: 750,
+      applicantQuota: 250,
       applicantsUsed: 4,
       billingEmail: "finance@aselab.id",
       currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -403,7 +403,7 @@ async function main() {
       name: "ASE Research Lab",
       slug: "aselab",
       planTier: PlanTier.SME_PRO,
-      applicantQuota: 750,
+      applicantQuota: 250,
       applicantsUsed: 4,
       billingEmail: "finance@aselab.id",
       currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -567,7 +567,7 @@ async function main() {
     update: {
       name: "Nusantara Tech Startup",
       planTier: PlanTier.PAY_PER_OPREC,
-      applicantQuota: 150,
+      applicantQuota: 100,
       applicantsUsed: 2,
       billingEmail: "billing@nusantaratech.id",
       isSuspended: false,
@@ -579,7 +579,7 @@ async function main() {
       name: "Nusantara Tech Startup",
       slug: "nusantara-tech",
       planTier: PlanTier.PAY_PER_OPREC,
-      applicantQuota: 150,
+      applicantQuota: 100,
       applicantsUsed: 2,
       billingEmail: "billing@nusantaratech.id",
       isSuspended: false,
@@ -1658,8 +1658,8 @@ async function main() {
       orderId: "INV-ASE-20261020-001",
       plan: PlanTier.SME_PRO,
       description: "Langganan SME Pro (30 Hari) - ASE Research Lab",
-      amount: 499000,
-      quotaGranted: 750,
+      amount: 500000,
+      quotaGranted: 250,
       periodDays: 30,
       status: InvoiceStatus.PAID,
       paymentType: "qris",
@@ -1681,9 +1681,9 @@ async function main() {
       createdById: nusantaraAdminUser.id,
       orderId: "INV-NUSA-20261022-002",
       plan: PlanTier.PAY_PER_OPREC,
-      description: "Paket Pay-per-Oprec (150 Kuota) - Nusantara Tech Startup",
-      amount: 149000,
-      quotaGranted: 150,
+      description: "Paket Pay-per-Oprec (100 Kuota) - Nusantara Tech Startup",
+      amount: 250000,
+      quotaGranted: 100,
       periodDays: null,
       status: InvoiceStatus.PAID,
       paymentType: "bank_transfer",
@@ -1702,10 +1702,11 @@ async function main() {
       organizationId: aseOrg.id,
       createdById: aseAdminUser.id,
       orderId: "INV-ASE-20261026-003",
-      plan: PlanTier.PAY_PER_OPREC,
-      description: "Top-up Kuota Tambahan (150 Pelamar) - ASE Research Lab",
-      amount: 149000,
-      quotaGranted: 150,
+      kind: InvoiceKind.TOPUP,
+      plan: PlanTier.SME_PRO,
+      description: "Top-up Kuota Pelamar (+50 Pelamar) - ASE Research Lab",
+      amount: 100000,
+      quotaGranted: 50,
       periodDays: null,
       status: InvoiceStatus.PENDING,
       snapToken: "snap-token-demo-seed-001",
@@ -1760,7 +1761,7 @@ async function main() {
       action: AuditAction.BILLING_PAYMENT_SUCCEEDED,
       targetType: "invoice",
       targetId: "INV-ASE-20261020-001",
-      metadata: { amount: 499000, plan: "SME_PRO", quotaGranted: 750 },
+      metadata: { amount: 500000, plan: "SME_PRO", quotaGranted: 250 },
       createdAt: new Date(Date.now() - 6 * 86400000),
     },
     {
@@ -1789,7 +1790,7 @@ async function main() {
       action: AuditAction.BILLING_PAYMENT_SUCCEEDED,
       targetType: "invoice",
       targetId: "INV-NUSA-20261022-002",
-      metadata: { amount: 149000, plan: "PAY_PER_OPREC", quotaGranted: 150 },
+      metadata: { amount: 250000, plan: "PAY_PER_OPREC", quotaGranted: 100 },
       createdAt: new Date(Date.now() - 4 * 86400000),
     },
     {

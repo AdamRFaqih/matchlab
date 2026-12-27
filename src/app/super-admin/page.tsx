@@ -1,5 +1,6 @@
 import { getSuperAdminDashboardData } from "@/modules/super-admin/service";
 import { OverviewKpiCards } from "@/modules/super-admin/components/OverviewKpiCards";
+import { BusinessMetricsCards } from "@/modules/super-admin/components/BusinessMetricsCards";
 import { CompanyManagementTable } from "@/modules/super-admin/components/CompanyManagementTable";
 import { UserManagementTable } from "@/modules/super-admin/components/UserManagementTable";
 import type { Metadata } from "next";
@@ -28,6 +29,11 @@ export default async function SuperAdminDashboardPage() {
       {/* KPI Overview Cards */}
       <section>
         <OverviewKpiCards kpis={data.kpis} />
+      </section>
+
+      {/* Business model key metrics */}
+      <section>
+        <BusinessMetricsCards metrics={data.businessMetrics} />
       </section>
 
       {/* Company Management */}
