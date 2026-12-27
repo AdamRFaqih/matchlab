@@ -7,6 +7,7 @@ import { getInvitationByToken, ORG_ROLE_LABEL } from "@/modules/team/service";
 import { normalizeEmail } from "@/modules/auth/service";
 import { buttonVariants } from "@/components/ui/button";
 import { AcceptInviteForm } from "@/modules/auth/components/AcceptInviteForm";
+import { formatDate } from "@/lib/format-date";
 
 export const dynamic = "force-dynamic";
 
@@ -119,7 +120,7 @@ export default async function InvitePage(props: {
           )}
 
           <div className="text-[11px] text-muted-foreground pt-2">
-            Undangan berlaku hingga {new Date(invitation.expiresAt).toLocaleDateString("id-ID")}
+            Undangan berlaku hingga {formatDate(invitation.expiresAt)}
           </div>
         </div>
       </div>

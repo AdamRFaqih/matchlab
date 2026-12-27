@@ -10,6 +10,7 @@ import {
   SignOutOtherSessionsButton,
   DeleteAccountForm,
 } from "@/modules/auth/components/AccountSettingsForm";
+import { formatDateTime } from "@/lib/format-date";
 
 export const metadata: Metadata = {
   title: "Pengaturan Akun",
@@ -118,7 +119,7 @@ export default async function AccountPage() {
                       </div>
                       <div className="text-muted-foreground text-[11px] mt-0.5">
                         IP: {s.ipAddress || "Tidak diketahui"} • Aktif terakhir:{" "}
-                        {new Date(s.lastSeenAt).toLocaleString("id-ID")}
+                        {formatDateTime(s.lastSeenAt)}
                       </div>
                     </div>
                   </div>

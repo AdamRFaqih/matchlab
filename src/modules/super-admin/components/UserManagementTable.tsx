@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { UserItem } from "../types";
 import { toggleUserStatusAction } from "../actions";
+import { formatDate } from "@/lib/format-date";
 
 interface UserManagementTableProps {
   initialUsers: UserItem[];
@@ -204,7 +205,7 @@ export function UserManagementTable({ initialUsers }: UserManagementTableProps) 
                           {user.email}
                         </div>
                         <div className="text-[11px] text-muted-foreground mt-0.5">
-                          Login: {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleDateString("id-ID") : "Belum login"}
+                          Login: {user.lastLoginAt ? formatDate(user.lastLoginAt) : "Belum login"}
                         </div>
                       </td>
 

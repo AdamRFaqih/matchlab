@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { formatDate } from "@/lib/format-date";
 
 export const metadata: Metadata = {
   title: "Talent Pool",
@@ -136,7 +137,7 @@ export default async function TalentPoolPage(props: {
                     </a>
                   </div>
                   <span className="text-[10px] text-muted-foreground whitespace-nowrap">
-                    Diperbarui {new Date(c.updatedAt).toLocaleDateString("id-ID")}
+                    Diperbarui {formatDate(c.updatedAt)}
                   </span>
                 </div>
               </CardHeader>

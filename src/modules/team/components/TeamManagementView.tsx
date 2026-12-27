@@ -24,6 +24,7 @@ import {
   changeMemberRoleAction,
   removeMemberAction,
 } from "../actions";
+import { formatDate } from "@/lib/format-date";
 
 interface TeamMemberItem {
   id: string;
@@ -303,7 +304,7 @@ export function TeamManagementView({
                       <div className="text-muted-foreground text-[11px]">
                         {member.user.email} • Terakhir aktif:{" "}
                         {member.user.lastLoginAt
-                          ? new Date(member.user.lastLoginAt).toLocaleDateString("id-ID")
+                          ? formatDate(member.user.lastLoginAt)
                           : "Belum login"}
                       </div>
                     </div>
@@ -368,7 +369,7 @@ export function TeamManagementView({
                     </div>
                     <div className="text-muted-foreground text-[11px]">
                       Diundang oleh {inv.invitedBy?.name || "Admin"} • Berlaku hingga{" "}
-                      {new Date(inv.expiresAt).toLocaleDateString("id-ID")}
+                      {formatDate(inv.expiresAt)}
                     </div>
                   </div>
 

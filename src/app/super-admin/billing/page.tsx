@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { formatIdr } from "@/lib/billing/plans";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { formatDateTime } from "@/lib/format-date";
 
 export const metadata: Metadata = {
   title: "Semua Pembayaran & Invoice",
@@ -136,7 +137,7 @@ export default async function SuperAdminBillingPage(props: {
                       <td className="py-3 px-4 align-top">
                         <div className="font-mono font-semibold">{inv.orderId}</div>
                         <div className="text-[11px] text-muted-foreground mt-0.5">
-                          {new Date(inv.createdAt).toLocaleString("id-ID")}
+                          {formatDateTime(inv.createdAt)}
                         </div>
                       </td>
 
@@ -174,7 +175,7 @@ export default async function SuperAdminBillingPage(props: {
                       </td>
 
                       <td className="py-3 px-4 align-top text-muted-foreground">
-                        {inv.paidAt ? new Date(inv.paidAt).toLocaleString("id-ID") : "—"}
+                        {inv.paidAt ? formatDateTime(inv.paidAt) : "—"}
                       </td>
                     </tr>
                   ))
