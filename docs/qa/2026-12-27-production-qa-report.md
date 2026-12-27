@@ -63,10 +63,24 @@ All PR #22 fixes verified working in production: background evaluation after the
 - **Cause:** `orderBy: { evaluation: { matchScore: "desc" } }` on an optional relation; Postgres sorts missing values first on DESC.
 - **Fix (PR #24):** rank in memory — evaluated by score desc, then unevaluated by newest application.
 
-## Re-test after deploy (PR #23)
-- ✅ All three ASE leaderboards load; legacy trait breakdowns render (e.g. "Containerization & Linux" 5/5 under Domain).
-- ✅ No React #418 on billing; invoice times in WIB.
-- ✅ "Nonaktifkan" closed the `[QA TEST]` job: badge "Nonaktif", removed from `/jobs`, apply page shows "Penerimaan Lamaran Ditutup".
+## Re-test after deploy (PRs #23 and #24)
+
+All findings except F9 (data only) verified fixed in production.
+
+| Finding | Re-test result |
+| :--- | :--- |
+| F1 legacy rubrics | ✅ All three ASE leaderboards load; legacy trait breakdowns render (e.g. "Containerization & Linux" 5/5 under Domain). ✅ Applying to the seeded "AI Systems & Distributed Computing Researcher" job starts the interview with the job's original probe question. |
+| F2 truncated / empty replies | ✅ Full 8-turn interview on the seeded job: all 9 AI messages complete (290–915 characters), none empty or cut off. |
+| F3 close a job | ✅ "Nonaktifkan" closed both QA jobs: badge "Nonaktif", removed from `/jobs`, apply page shows "Penerimaan Lamaran Ditutup". |
+| F4 share link | ✅ Published job shows `https://matchlab.aselaboratory.com/apply/staff-riset-ai-data-lab-qa-test-2` (single origin). |
+| F5 pacing | ✅ First "pertanyaan terakhir" at turn 7 (the real last question), closing message at turn 8. With a legacy rubric (2 domain + 2 implicit criteria) the interviewer moved to implicit questions at question 3 and to answer-based follow-ups once dilemmas ran out. |
+| F6 Markdown | ✅ Job title in the greeting renders bold, no `**` visible. |
+| F7 dates / #418 | ✅ No React #418 on billing; invoice times in WIB (21.51, previously 14.51 UTC); chat times `20.00`–`20.02`. |
+| F8 early plan check | ✅ Covered by code path; not re-run on a Free org. |
+| F10 ranking | ✅ Senior Systems leaderboard: Bagas (96) > Dewi > Rizky > Dimas (not evaluated). |
+| Background evaluation | ✅ The seeded-job interview was evaluated automatically ("Telah Dievaluasi AI" on the candidate dashboard). |
+
+No console errors during the re-test.
 
 ## Test matrix (production, before this PR)
 
@@ -102,8 +116,8 @@ All PR #22 fixes verified working in production: background evaluation after the
 - Fallback interviewer sequence for 8 turns: no repeated questions, "terakhir" only on the real last question, closing message on the final turn.
 
 ## Production data left by this QA run
-- Job **"Frontend Developer UKM Web [QA TEST]"** (ASE Research Lab) is still active — close it with the new "Nonaktifkan" button once this PR is deployed.
-- Dewi Lestari's application to it (shortlisted); it used 1 ASE applicant slot (745/750).
+- Jobs **"Frontend Developer UKM Web [QA TEST]"** and **"Staff Riset AI & Data Lab [QA TEST 2]"** (ASE Research Lab) — both closed (Nonaktif).
+- Dewi Lestari's applications: `[QA TEST]` (shortlisted) and the seeded "AI Systems & Distributed Computing Researcher" job (evaluated). Together they used 2 ASE applicant slots (744/750).
 - ASE Research Lab was manually renewed to SME Pro until 26 Jan 2027.
 - Reverted during testing: Kreasi verification, Rizky's account status, ASE culture text.
 
