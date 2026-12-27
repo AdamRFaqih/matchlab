@@ -27,6 +27,7 @@ import {
   CheckCircle2,
   XCircle,
   HelpCircle,
+  ListChecks,
 } from "lucide-react";
 import type { ApplicationStatus } from "@prisma/client";
 import type { JobLeaderboardData } from "../types";
@@ -45,6 +46,12 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
   const [expandedTranscripts, setExpandedTranscripts] = useState<Record<string, boolean>>({});
   const [actionLoading, setActionLoading] = useState<Record<string, boolean>>({});
   const [copiedLink, setCopiedLink] = useState(false);
+  const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({});
+  const [expandedBreakdowns, setExpandedBreakdowns] = useState<Record<string, boolean>>({});
+
+  const toggleBreakdown = (candidateId: string) => {
+    setExpandedBreakdowns((prev) => ({ ...prev, [candidateId]: !prev[candidateId] }));
+  };
 
   const handleCopyLink = () => {
     if (typeof window === "undefined") return;
@@ -66,14 +73,21 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
     newStatus: ApplicationStatus
   ) => {
     setActionLoading((prev) => ({ ...prev, [candidateId]: true }));
+    setActionErrors((prev) => ({ ...prev, [candidateId]: null }));
     try {
       const res = await updateCandidateStatusAction(candidateId, newStatus, data.id);
-      if (res.success && res.status) {
+      if (res.success) {
+        const status = res.status ?? newStatus;
         setData((prev) => ({
           ...prev,
           candidates: prev.candidates.map((c) =>
-            c.id === candidateId ? { ...c, status: res.status as ApplicationStatus } : c
+            c.id === candidateId ? { ...c, status } : c
           ),
+        }));
+      } else {
+        setActionErrors((prev) => ({
+          ...prev,
+          [candidateId]: res.error || "Gagal memperbarui status kandidat.",
         }));
       }
     } finally {
@@ -83,6 +97,7 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
 
   const handleEvaluate = async (candidateId: string) => {
     setActionLoading((prev) => ({ ...prev, [candidateId]: true }));
+    setActionErrors((prev) => ({ ...prev, [candidateId]: null }));
     try {
       const res = await evaluateCandidateAction(candidateId, data.id);
       if (res.success && res.evaluation) {
@@ -92,11 +107,17 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
             c.id === candidateId
               ? {
                   ...c,
-                  status: "EVALUATED",
+                  status:
+                    c.status === "SHORTLISTED" || c.status === "REJECTED" ? c.status : "EVALUATED",
                   evaluation: res.evaluation || null,
                 }
               : c
           ),
+        }));
+      } else {
+        setActionErrors((prev) => ({
+          ...prev,
+          [candidateId]: res.error || "Evaluasi AI gagal. Silakan coba lagi.",
         }));
       }
     } finally {
@@ -241,6 +262,8 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
             const evalData = candidate.evaluation;
             const isExpanded = !!expandedTranscripts[candidate.id];
             const isLoading = !!actionLoading[candidate.id];
+            const actionError = actionErrors[candidate.id];
+            const isBreakdownOpen = !!expandedBreakdowns[candidate.id];
 
             return (
               <Card
@@ -289,7 +312,7 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
                           )}
                           {candidate.status === "COMPLETED_SCREENING" && (
                             <Badge variant="outline" className="text-xs text-primary border-primary/30">
-                              Screening Selesai
+                              Screening Selesai{!hasEval ? " · Menunggu Evaluasi" : ""}
                             </Badge>
                           )}
                         </div>
@@ -358,7 +381,11 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
                               className="text-xs"
                             >
                               <Sparkles className="w-3.5 h-3.5 mr-1 text-primary" />
-                              Evaluasi Sekarang
+                              {isLoading
+                                ? "Mengevaluasi..."
+                                : candidate.status === "COMPLETED_SCREENING"
+                                ? "Jalankan / Ulangi Evaluasi"
+                                : "Evaluasi Sekarang"}
                             </Button>
                           ) : (
                             "Belum ada transkrip"
@@ -396,6 +423,11 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
                       </div>
                     </div>
                   </div>
+                  {actionError && (
+                    <p className="mt-3 text-xs text-destructive bg-destructive/5 border border-destructive/20 rounded-md px-3 py-2">
+                      {actionError}
+                    </p>
+                  )}
                 </CardHeader>
 
                 {/* Evaluation Insights (Executive Summary, Green/Red Flags, Probes) */}
@@ -449,6 +481,75 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
                             <li key={idx} className="break-words">{probe}</li>
                           ))}
                         </ul>
+                      </div>
+                    )}
+
+                    {/* Per-criterion Breakdown */}
+                    {evalData.traitBreakdown.length > 0 && (
+                      <div className="rounded-md border text-xs">
+                        <button
+                          type="button"
+                          onClick={() => toggleBreakdown(candidate.id)}
+                          className="w-full flex items-center justify-between px-3 py-2 font-semibold text-foreground hover:bg-muted/40"
+                        >
+                          <span className="flex items-center gap-1">
+                            <ListChecks className="w-3.5 h-3.5 text-primary" /> Rincian Skor per Kriteria (
+                            {evalData.traitBreakdown.length})
+                          </span>
+                          {isBreakdownOpen ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        {isBreakdownOpen && (
+                          <div className="border-t p-3 space-y-4">
+                            {(["DOMAIN", "IMPLICIT"] as const).map((category) => {
+                              const items = evalData.traitBreakdown.filter(
+                                (t) => t.category === category
+                              );
+                              if (items.length === 0) return null;
+                              return (
+                                <div key={category} className="space-y-2">
+                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    {category === "DOMAIN"
+                                      ? "Kompetensi Teknis (Domain)"
+                                      : "Karakter & Kebiasaan Kerja (Implicit)"}
+                                  </div>
+                                  {items.map((trait, idx) => (
+                                    <div
+                                      key={`${category}-${idx}`}
+                                      className="p-2.5 rounded-md bg-muted/30 border space-y-1.5"
+                                    >
+                                      <div className="flex items-center justify-between gap-3">
+                                        <span className="font-semibold text-foreground">
+                                          {trait.criterion}
+                                        </span>
+                                        <span
+                                          className={`font-mono font-bold ${
+                                            trait.score >= 4
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : trait.score >= 3
+                                              ? "text-primary"
+                                              : "text-amber-600"
+                                          }`}
+                                        >
+                                          {trait.score}/5
+                                        </span>
+                                      </div>
+                                      {trait.evidenceQuote && (
+                                        <blockquote className="border-l-2 border-primary/40 pl-2 italic text-muted-foreground break-words">
+                                          &ldquo;{trait.evidenceQuote}&rdquo;
+                                        </blockquote>
+                                      )}
+                                      <p className="text-muted-foreground break-words">{trait.analysis}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </CardContent>

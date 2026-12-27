@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   CreditCard,
   Check,
@@ -40,6 +41,40 @@ interface BillingDashboardViewProps {
   midtransReady: boolean;
   highlightTier?: string;
   orderStatusResult?: InvoiceStatus | null;
+  /** When set, checkout opens the embedded Midtrans Snap popup instead of redirecting. */
+  snapConfig?: { clientKey: string; scriptUrl: string } | null;
+}
+
+interface SnapCallbacks {
+  onSuccess?: (result: unknown) => void;
+  onPending?: (result: unknown) => void;
+  onError?: (result: unknown) => void;
+  onClose?: () => void;
+}
+
+declare global {
+  interface Window {
+    snap?: { pay: (token: string, callbacks?: SnapCallbacks) => void };
+  }
+}
+
+const SNAP_SCRIPT_ID = "midtrans-snap-js";
+
+function loadSnapScript(scriptUrl: string, clientKey: string): Promise<void> {
+  if (window.snap) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let script = document.getElementById(SNAP_SCRIPT_ID) as HTMLScriptElement | null;
+    if (!script) {
+      script = document.createElement("script");
+      script.id = SNAP_SCRIPT_ID;
+      script.src = scriptUrl;
+      script.async = true;
+      script.setAttribute("data-client-key", clientKey);
+      document.body.appendChild(script);
+    }
+    script.addEventListener("load", () => (window.snap ? resolve() : reject(new Error("snap.js"))));
+    script.addEventListener("error", () => reject(new Error("snap.js")));
+  });
 }
 
 export function BillingDashboardView({
@@ -49,18 +84,60 @@ export function BillingDashboardView({
   midtransReady,
   highlightTier,
   orderStatusResult,
+  snapConfig,
 }: BillingDashboardViewProps) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Preload snap.js so the popup opens instantly on click.
+  useEffect(() => {
+    if (snapConfig) loadSnapScript(snapConfig.scriptUrl, snapConfig.clientKey).catch(() => {});
+  }, [snapConfig]);
+
+  const openSnapPopup = useCallback(
+    async (snapToken: string, orderId: string): Promise<boolean> => {
+      if (!snapConfig) return false;
+      try {
+        await loadSnapScript(snapConfig.scriptUrl, snapConfig.clientKey);
+      } catch {
+        return false;
+      }
+      const showResult = () =>
+        router.push(`/dashboard/billing?order_id=${encodeURIComponent(orderId)}`);
+      window.snap!.pay(snapToken, {
+        onSuccess: showResult,
+        onPending: showResult,
+        onError: () => {
+          setErrorMessage("Pembayaran gagal diproses oleh Midtrans. Silakan coba lagi.");
+          showResult();
+        },
+        onClose: () =>
+          setErrorMessage(
+            "Jendela pembayaran ditutup sebelum selesai. Anda dapat melanjutkan dari riwayat tagihan."
+          ),
+      });
+      return true;
+    },
+    [router, snapConfig]
+  );
 
   const handleCheckout = (tier: PlanTier) => {
     setErrorMessage(null);
     startTransition(async () => {
       const res = await checkoutPlanAction(tier);
-      if (res.success && res.redirectUrl) {
+      if (!res.success) {
+        setErrorMessage(res.error || "Gagal membuka gerbang pembayaran.");
+        return;
+      }
+      // Prefer the embedded Snap popup; fall back to the hosted payment page.
+      if (res.snapToken && res.orderId && (await openSnapPopup(res.snapToken, res.orderId))) {
+        return;
+      }
+      if (res.redirectUrl) {
         window.location.href = res.redirectUrl;
       } else {
-        setErrorMessage(res.error || "Gagal membuka gerbang pembayaran.");
+        setErrorMessage("Gagal membuka gerbang pembayaran.");
       }
     });
   };

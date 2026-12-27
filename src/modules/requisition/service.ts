@@ -7,17 +7,19 @@ import {
 } from "@/lib/ai/schemas";
 import {
   createJobRequisition,
-  generateUniqueJobSlug,
+  isSlugConflict,
   setJobActiveState,
   deleteJobRequisition as deleteJobInDb,
 } from "./repository";
-import { checkActiveJobLimit } from "@/lib/billing/quota";
+import { checkActiveJobLimit, withOrganizationLock } from "@/lib/billing/quota";
 import { rateLimit } from "@/lib/rate-limit";
 import { recordAudit, AuditAction } from "@/lib/audit";
 import type {
   SaveJobResult,
   TranslateRequirementsResult,
 } from "./types";
+
+class PlanLimitError extends Error {}
 
 export async function translateRequirements(
   rawPrompt: string,
@@ -83,34 +85,43 @@ export async function saveJobRequisition(
       };
     }
 
-    // Check plan active job limit
-    const limitError = await checkActiveJobLimit(orgId);
-    if (limitError) {
-      return {
-        success: false,
-        error: limitError,
-      };
-    }
-
-    const slug = validated.slug || (await generateUniqueJobSlug(validated.title));
-
     const generatedSpec = {
       title: validated.title,
       roleSummary: validated.scoringRubric.roleSummary,
       domainWeight: validated.scoringRubric.domainWeight,
       implicitWeight: validated.scoringRubric.implicitWeight,
+      // Shown as skill chips on the public job board.
+      requiredSkills: validated.scoringRubric.domainCriteria.map((c) => c.topic),
       targetAudience: "Pelamar Umum / Mahasiswa",
     };
 
-    const job = await createJobRequisition({
-      organizationId: orgId,
-      title: validated.title,
-      slug,
-      rawUserPrompt: validated.rawUserPrompt,
-      generatedSpec,
-      scoringRubric: validated.scoringRubric,
-      maxTurns: validated.maxTurns,
-    });
+    // Plan limit check + insert under an org row lock (no count-then-insert race). A slug
+    // collision with a concurrent insert from another org is retried with a random suffix.
+    let job: Awaited<ReturnType<typeof createJobRequisition>> | null = null;
+    for (let attempt = 0; !job; attempt++) {
+      try {
+        job = await withOrganizationLock(orgId, async (tx) => {
+          const limitError = await checkActiveJobLimit(orgId, tx);
+          if (limitError) throw new PlanLimitError(limitError);
+          return createJobRequisition(
+            {
+              organizationId: orgId,
+              title: validated.title,
+              slug: validated.slug,
+              slugSuffix: attempt > 0 ? Math.random().toString(36).slice(2, 8) : undefined,
+              rawUserPrompt: validated.rawUserPrompt,
+              generatedSpec,
+              scoringRubric: validated.scoringRubric,
+              maxTurns: validated.maxTurns,
+            },
+            tx
+          );
+        });
+      } catch (err) {
+        if (err instanceof PlanLimitError) return { success: false, error: err.message };
+        if (!isSlugConflict(err) || attempt >= 3) throw err;
+      }
+    }
 
     await recordAudit({
       action: AuditAction.JOB_CREATED,
@@ -147,13 +158,14 @@ export async function toggleJobActive(
   actor: { id: string; email: string }
 ) {
   if (isActive) {
-    const limitError = await checkActiveJobLimit(organizationId);
-    if (limitError) {
-      throw new Error(limitError);
-    }
+    await withOrganizationLock(organizationId, async (tx) => {
+      const limitError = await checkActiveJobLimit(organizationId, tx);
+      if (limitError) throw new Error(limitError);
+      await setJobActiveState(jobId, organizationId, isActive, tx);
+    });
+  } else {
+    await setJobActiveState(jobId, organizationId, isActive);
   }
-
-  await setJobActiveState(jobId, organizationId, isActive);
 
   await recordAudit({
     action: AuditAction.JOB_STATUS_CHANGED,

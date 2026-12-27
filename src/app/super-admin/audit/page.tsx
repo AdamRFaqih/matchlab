@@ -18,7 +18,8 @@ export default async function SuperAdminAuditPage(props: {
   await requireSuperAdmin();
   const searchParams = await props.searchParams;
 
-  const page = Math.max(1, parseInt(searchParams.page || "1", 10));
+  const parsedPage = parseInt(searchParams.page || "1", 10);
+  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
   const pageSize = 50;
   const skip = (page - 1) * pageSize;
 

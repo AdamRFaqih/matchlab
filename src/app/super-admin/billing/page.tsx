@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CreditCard, ArrowLeft } from "lucide-react";
 import { requireSuperAdmin } from "@/lib/auth/guards";
+import { InvoiceStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { formatIdr } from "@/lib/billing/plans";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -18,10 +19,15 @@ export default async function SuperAdminBillingPage(props: {
   await requireSuperAdmin();
   const searchParams = await props.searchParams;
 
-  const statusFilter = searchParams.status;
+  // Ignore unknown values instead of passing them to Prisma (which would throw → 500).
+  const rawStatus = searchParams.status;
+  const statusFilter =
+    rawStatus && (Object.values(InvoiceStatus) as string[]).includes(rawStatus)
+      ? (rawStatus as InvoiceStatus)
+      : undefined;
 
   const invoices = await db.invoice.findMany({
-    where: statusFilter && statusFilter !== "ALL" ? { status: statusFilter as never } : undefined,
+    where: statusFilter ? { status: statusFilter } : undefined,
     include: {
       organization: {
         select: { id: true, name: true, slug: true },
@@ -65,7 +71,7 @@ export default async function SuperAdminBillingPage(props: {
           <Link
             href="/super-admin/billing"
             className={`px-2.5 py-1 rounded-md font-medium ${
-              !statusFilter || statusFilter === "ALL" ? "bg-background shadow-xs font-semibold" : "text-muted-foreground"
+              !statusFilter ? "bg-background shadow-xs font-semibold" : "text-muted-foreground"
             }`}
           >
             Semua

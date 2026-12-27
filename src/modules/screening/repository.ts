@@ -170,26 +170,41 @@ export async function getSessionWithDetails(sessionId: string) {
   });
 }
 
+/**
+ * Persists a candidate turn with optimistic concurrency: the write only succeeds when the
+ * session is still at `expectedTurnCount` and not completed. Returns false when another
+ * request already advanced the session (double submit, second tab), so nothing is overwritten.
+ */
 export async function recordTurnAndReply(
   sessionId: string,
+  expectedTurnCount: number,
   updatedMessages: Prisma.InputJsonValue,
   newTurnCount: number,
   isCompleted: boolean,
   tokensUsedDelta: number = 0
-) {
-  return await db.interviewSession.update({
-    where: { id: sessionId },
-    data: {
-      messages: updatedMessages,
-      turnCount: newTurnCount,
-      totalTokensUsed: { increment: tokensUsedDelta },
-      completedAt: isCompleted ? new Date() : undefined,
-      application: {
-        update: {
-          status: isCompleted ? "COMPLETED_SCREENING" : "IN_PROGRESS",
-        },
+): Promise<boolean> {
+  return await db.$transaction(async (tx) => {
+    const res = await tx.interviewSession.updateMany({
+      where: { id: sessionId, turnCount: expectedTurnCount, completedAt: null },
+      data: {
+        messages: updatedMessages,
+        turnCount: newTurnCount,
+        totalTokensUsed: { increment: tokensUsedDelta },
+        completedAt: isCompleted ? new Date() : undefined,
       },
-    },
+    });
+
+    if (res.count === 0) return false;
+
+    const session = await tx.interviewSession.findUniqueOrThrow({
+      where: { id: sessionId },
+      select: { applicationId: true },
+    });
+    await tx.jobApplication.update({
+      where: { id: session.applicationId },
+      data: { status: isCompleted ? "COMPLETED_SCREENING" : "IN_PROGRESS" },
+    });
+    return true;
   });
 }
 

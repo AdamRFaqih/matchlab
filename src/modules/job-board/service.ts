@@ -6,8 +6,10 @@ export async function getPublicJobBoardData(): Promise<JobBoardData> {
     db.jobRequisition.findMany({
       where: {
         isActive: true,
+        // The board advertises listings from verified organizations only (see PRD Flow E).
         organization: {
           isSuspended: false,
+          isVerified: true,
         },
       },
       include: {
@@ -31,6 +33,7 @@ export async function getPublicJobBoardData(): Promise<JobBoardData> {
     db.organization.findMany({
       where: {
         isSuspended: false,
+        isVerified: true,
         jobs: {
           some: {
             isActive: true,
@@ -51,6 +54,14 @@ export async function getPublicJobBoardData(): Promise<JobBoardData> {
       roleSummary?: string;
       requiredSkills?: string[];
     };
+    // Older jobs created from the dashboard have no requiredSkills in their spec; fall back
+    // to the rubric's domain topics.
+    const rubric = j.scoringRubric as { domainCriteria?: { topic?: unknown }[] } | null;
+    const rubricTopics = Array.isArray(rubric?.domainCriteria)
+      ? rubric.domainCriteria
+          .map((c) => (typeof c?.topic === "string" ? c.topic : ""))
+          .filter(Boolean)
+      : [];
 
     return {
       id: j.id,
@@ -59,7 +70,10 @@ export async function getPublicJobBoardData(): Promise<JobBoardData> {
       roleSummary:
         spec?.roleSummary ||
         "Mencari talenta berpotensi tinggi dengan keahlian teknis relevan dan dedikasi tim kuat.",
-      requiredSkills: Array.isArray(spec?.requiredSkills) ? spec.requiredSkills : [],
+      requiredSkills:
+        Array.isArray(spec?.requiredSkills) && spec.requiredSkills.length > 0
+          ? spec.requiredSkills
+          : rubricTopics,
       maxTurns: j.maxTurns,
       createdAt: j.createdAt,
       organization: j.organization,

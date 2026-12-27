@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   ArrowRight,
   ShieldAlert,
+  UserSearch,
 } from "lucide-react";
 import { requireOrgMember } from "@/lib/auth/guards";
 import { getQuotaSummary } from "@/lib/billing/quota";
@@ -58,6 +59,13 @@ export default async function DashboardLayout({
               >
                 <Plus className="w-4 h-4" />
                 Buat Lowongan
+              </Link>
+              <Link
+                href="/dashboard/talent-pool"
+                className="text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5"
+              >
+                <UserSearch className="w-4 h-4" />
+                Talent Pool
               </Link>
               {ctx.isOrgAdmin && (
                 <>

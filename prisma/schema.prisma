@@ -252,6 +252,8 @@ model Invoice {
   quotaGranted          Int
   periodDays            Int? // For subscription plans (SME_PRO)
   status                InvoiceStatus @default(PENDING)
+  /// IDR refunded so far (full or partial). Grants are reversed in proportion to this.
+  refundedAmount        Int           @default(0)
   snapToken             String?
   snapRedirectUrl       String?
   paymentType           String?
