@@ -13,7 +13,7 @@ import {
   type ChatMessageItem,
 } from "@/lib/ai/interviewer";
 import { EMPTY_AI_USAGE } from "@/lib/ai/usage";
-import { ScoringRubricSchema } from "@/lib/ai/schemas";
+import { parseJobRubric } from "@/lib/ai/rubric";
 import { evaluateCandidateTranscript } from "@/modules/evaluation/service";
 import { QuotaExceededError } from "@/lib/billing/quota";
 import { rateLimit } from "@/lib/rate-limit";
@@ -114,7 +114,7 @@ export async function registerCandidate(
     };
   }
 
-  const rubric = ScoringRubricSchema.parse(job.scoringRubric);
+  const rubric = parseJobRubric(job);
   const maxTurns = job.maxTurns || MAX_INTERVIEW_TURNS;
 
   // Check if candidate already registered for this job
@@ -139,7 +139,7 @@ export async function registerCandidate(
   }
 
   // Generate initial welcome & turn 1 probe message
-  const greetingText = getInitialGreetingMessage(job.title, fullName, rubric);
+  const greetingText = getInitialGreetingMessage(job.title, fullName, rubric, maxTurns);
   const initialMessage: ChatMessage = {
     id: crypto.randomUUID(),
     role: "assistant",
@@ -248,7 +248,7 @@ async function processCandidateTurn(
     };
   }
 
-  const rubric = ScoringRubricSchema.parse(job.scoringRubric);
+  const rubric = parseJobRubric(job);
   const existingMessages = parseMessages(sessionRecord.messages);
 
   const userChatMessage: ChatMessage = {

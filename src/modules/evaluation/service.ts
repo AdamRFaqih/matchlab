@@ -7,9 +7,9 @@ import {
 import { evaluateTranscriptWithAi } from "@/lib/ai/evaluator";
 import {
   CandidateEvaluationSchema,
-  ScoringRubricSchema,
   type CandidateEvaluation,
 } from "@/lib/ai/schemas";
+import { normalizeTraitBreakdown, parseJobRubric } from "@/lib/ai/rubric";
 import type { ChatMessageItem } from "@/lib/ai/interviewer";
 import type { ApplicationStatus } from "@prisma/client";
 import type {
@@ -44,7 +44,7 @@ export async function evaluateCandidateTranscript(
     return { success: false, error: "Sesi wawancara kandidat belum dimulai." };
   }
 
-  const rubric = ScoringRubricSchema.parse(job.scoringRubric);
+  const rubric = parseJobRubric(job);
   const messages = parseChatMessages(session.messages);
 
   const messagesForAi: ChatMessageItem[] = messages.map((m) => ({
@@ -95,7 +95,7 @@ export async function getJobLeaderboardData(
     return null; // Strict tenant isolation: cannot see another org's job leaderboard
   }
 
-  const rubric = ScoringRubricSchema.parse(job.scoringRubric);
+  const rubric = parseJobRubric(job);
 
   const candidates: LeaderboardCandidate[] = job.applications.map((c) => {
     let evaluation: CandidateEvaluation | null = null;
@@ -106,7 +106,7 @@ export async function getJobLeaderboardData(
         implicitBehaviorScore: c.evaluation.implicitBehaviorScore,
         matchScore: c.evaluation.matchScore,
         executiveSummary: c.evaluation.executiveSummary,
-        traitBreakdown: (c.evaluation.traitBreakdown as unknown as CandidateEvaluation["traitBreakdown"]) || [],
+        traitBreakdown: normalizeTraitBreakdown(c.evaluation.traitBreakdown, rubric),
         greenFlags: c.evaluation.greenFlags,
         redFlags: c.evaluation.redFlags,
         finalInterviewProbes: c.evaluation.finalInterviewProbes,
