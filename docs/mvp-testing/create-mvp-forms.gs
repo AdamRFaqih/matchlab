@@ -187,7 +187,7 @@ function buildFormA() {
     1, 5, 'Tidak relevan', 'Sangat relevan');
   choice(form, 'A11. Berapa bagian rubrik yang Anda ubah sebelum publikasi?', ['Tidak ada', '1–2', '3–5', '> 5']);
   number(form, 'A12. Dengan MatchLab, berapa jam dari lowongan dipublikasikan sampai Anda punya shortlist?',
-    'Dalam jam. Bila sesi didampingi, pengamat boleh membantu mengisi.');
+    'Dalam jam. Kosongkan bila Anda belum punya kandidat sendiri.', { required: false });
   choice(form, 'A13. MatchLab belum menerima unggahan CV (PDF/DOCX); kandidat menulis ringkasan dan diwawancarai AI. Bagaimana pengaruhnya bagi Anda?',
     ['Tidak masalah', 'Mengganggu tapi tetap mau pakai', 'Tidak akan pakai tanpa unggah CV']);
   longText(form, 'T3. Tiga kandidat terbaik menurut Anda, berurutan, SEBELUM melihat leaderboard AI',

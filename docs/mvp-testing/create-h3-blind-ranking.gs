@@ -1,16 +1,19 @@
 /**
  * MatchLab — uji MVP: H3 (apakah peringkat AI sesuai penilaian manusia).
  *
- * Opsi 1 — keputusan Shortlist/Reject rekruter yang sudah ada di aplikasi vs rekomendasi AI.
- * Opsi 2 — rekruter pemilik lowongan menyusun top-3 dari transkrip buta (tanpa nama & skor), lewat form 5 menit.
+ * Opsi 1 — keputusan Shortlist/Reject yang sudah ada di aplikasi vs rekomendasi AI. Bila lowongan milik tim,
+ *          keputusan dibuat oleh tim pengembang: laporkan dengan catatan itu.
+ * Opsi 2 — rekruter peserta menyusun top-3 dari transkrip buta (tanpa nama & skor), lewat form 5 menit. Mereka
+ *          menilai lowongan yang disiapkan tim sebagai penilai independen (bukan pemilik lowongan).
  * Opsi 3 — cadangan: panel internal tim menyusun top-3 dari transkrip buta yang sama, lewat form yang sama.
  *
  * Alur:
- *   1. Di server: `sh scripts/mvp/h3-export.sh 2026-12-28` → h3-export.json.
+ *   1. Di server: `sh scripts/mvp/h3-export.sh <tanggal>` → h3-export.json.
+ *      Hanya lowongan tertentu: `JOBS="slug-1,slug-2" sh scripts/mvp/h3-export.sh <tanggal>`.
  *   2. Unggah h3-export.json ke Google Drive Anda (JANGAN dibagikan: berisi kunci peringkat AI).
  *   3. script.google.com → New project → tempel file ini → Run `createBlindRankingKit`.
  *      Log berisi link form, link spreadsheet (rahasia tim), dan tab "Link per lowongan".
- *   4. Kirim ke tiap rekruter: link form yang sudah terisi lowongannya (tab "Link per lowongan").
+ *   4. Kirim ke tiap rekruter peserta: link form (umum, atau yang sudah terisi lowongannya di tab "Link per lowongan").
  *      Panel internal memakai link form yang sama, memilih peran "Panel internal".
  *   5. Setelah jawaban masuk: Run `scoreBlindRankings` → tab "Hasil H3" berisi ringkasan opsi 1, 2, 3.
  *      Untuk memperbarui opsi 1 dengan keputusan terbaru: ekspor ulang, unggah, Run `refreshDecisions`.
@@ -27,7 +30,7 @@ const H3_CONFIG = {
   shareTranscriptsPublicly: true,
 };
 
-const ROLE_OWNER = 'Rekruter pemilik lowongan';
+const ROLE_OWNER = 'Rekruter peserta (penilai independen)';
 const ROLE_PANEL = 'Panel internal tim MatchLab';
 
 /* ------------------------------------------------------------------------------------------ */
@@ -70,7 +73,7 @@ function createBlindRankingKit() {
   DriveApp.getFileById(form.getId()).moveTo(folder);
   form.setDescription(
     'Form ini menguji apakah peringkat AI MatchLab sesuai dengan penilaian manusia. Estimasi 5–10 menit.\n\n' +
-      'Pilih lowongan Anda, buka transkrip buta (nama dan skor AI disembunyikan, urutan diacak), baca, lalu pilih ' +
+      'Pilih lowongan yang diminta tim, buka transkrip buta (nama dan skor AI disembunyikan, urutan diacak), baca, lalu pilih ' +
       '3 kandidat terbaik menurut Anda sendiri. Jangan membuka leaderboard MatchLab saat mengisi form ini.'
   );
   form.setProgressBar(true);
@@ -177,7 +180,7 @@ function scoreBlindRankings() {
   const d = dec.slice(1).map((r) => Object.fromEntries(dh.map((h, i) => [h, r[i]])));
   const decided = d.filter((r) => r.decided === true);
   const agree = decided.filter((r) => r.agree === true).length;
-  out.push(['Opsi 1 — keputusan rekruter vs rekomendasi AI (skor ≥ ' + H3_CONFIG.aiRecommendedMinScore + ')', '', '', '', '', '']);
+  out.push(['Opsi 1 — keputusan di aplikasi vs rekomendasi AI (skor ≥ ' + H3_CONFIG.aiRecommendedMinScore + '); catat siapa yang memutuskan', '', '', '', '', '']);
   out.push(['Keputusan Shortlist/Reject', decided.length, 'Sejalan dengan AI', agree, 'Persentase', decided.length ? agree / decided.length : '—']);
   const byJob = groupBy_(decided, 'jobKey');
   out.push(['jobKey', 'Lowongan', 'Di-shortlist (k)', 'Masuk AI top-k', 'Presisi', '']);
@@ -191,7 +194,7 @@ function scoreBlindRankings() {
   out.push(['', '', '', '', '', '']);
 
   // Opsi 2 & 3.
-  [[ROLE_OWNER, 'Opsi 2 — rekruter pemilik lowongan (buta)'], [ROLE_PANEL, 'Opsi 3 — panel internal (buta, cadangan)']].forEach(([role, title]) => {
+  [[ROLE_OWNER, 'Opsi 2 — rekruter peserta sebagai penilai independen (buta)'], [ROLE_PANEL, 'Opsi 3 — panel internal (buta, cadangan)']].forEach(([role, title]) => {
     const rs = detail.filter((x) => x.role === role && x.valid);
     const invalid = detail.filter((x) => x.role === role && !x.valid).length;
     out.push([title, '', '', '', '', '']);

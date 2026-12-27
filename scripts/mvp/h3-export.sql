@@ -1,5 +1,6 @@
 -- MatchLab uji MVP — ekspor data H3 (akurasi peringkat AI).
--- Dijalankan lewat scripts/mvp/h3-export.sh; variabel psql: since (tanggal mulai uji), seed (pengacak label).
+-- Dijalankan lewat scripts/mvp/h3-export.sh; variabel psql: since (tanggal mulai uji), seed (pengacak label),
+-- jobs (opsional: slug lowongan dipisah koma; kosong = semua lowongan sejak `since`).
 -- Hasil: satu objek JSON berisi
 --   jobs      : transkrip buta per lowongan (tanpa nama, tanpa skor, urutan diacak, label A, B, C, ...)
 --   key       : kunci label -> peringkat & skor AI (simpan hanya untuk tim)
@@ -16,6 +17,7 @@ WITH apps AS (
   JOIN "CandidateProfile" cp ON cp.id = a."candidateProfileId"
   JOIN "User" u              ON u.id = cp."userId"
   WHERE j."createdAt" >= (:'since')::timestamptz
+    AND (:'jobs' = '' OR EXISTS (SELECT 1 FROM unnest(string_to_array(:'jobs', ',')) AS f(slug) WHERE trim(f.slug) = j.slug))
 ),
 ranked AS (
   SELECT apps.*,
