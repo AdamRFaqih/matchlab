@@ -9,8 +9,10 @@ import {
 import {
   getInitialGreetingMessage,
   generateInterviewReply,
+  type GenerateInterviewReplyResult,
   type ChatMessageItem,
 } from "@/lib/ai/interviewer";
+import { EMPTY_AI_USAGE } from "@/lib/ai/usage";
 import { ScoringRubricSchema } from "@/lib/ai/schemas";
 import { evaluateCandidateTranscript } from "@/modules/evaluation/service";
 import { QuotaExceededError } from "@/lib/billing/quota";
@@ -273,8 +275,9 @@ async function processCandidateTurn(
   ];
 
   let replyContent = "";
+  let replyUsage = EMPTY_AI_USAGE;
   try {
-    replyContent = await generateInterviewReply({
+    const generatedReply: GenerateInterviewReplyResult = await generateInterviewReply({
       jobTitle: job.title,
       rubric,
       candidateName: candidateProfile.user.name,
@@ -284,6 +287,8 @@ async function processCandidateTurn(
       currentTurn: newTurnCount,
       maxTurns,
     });
+    replyContent = generatedReply.text;
+    replyUsage = generatedReply.usage;
   } catch (err) {
     console.error("AI reply generation error:", err);
     replyContent =
@@ -309,7 +314,7 @@ async function processCandidateTurn(
     updatedMessages as unknown as object,
     newTurnCount,
     isFinalTurn,
-    0
+    replyUsage.totalTokens
   );
 
   if (!recorded) {

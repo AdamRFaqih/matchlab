@@ -6,6 +6,7 @@ import {
   type ScoringRubric,
 } from "./schemas";
 import type { ChatMessageItem } from "./interviewer";
+import { normalizeAiUsage, type AiUsage } from "./usage";
 
 const EVALUATOR_SYSTEM_PROMPT = `
 Anda adalah MatchLab AI Talent Judge & Evaluator profesional.
@@ -32,6 +33,11 @@ export interface EvaluateTranscriptParams {
   cultureDescription?: string;
 }
 
+export interface EvaluateTranscriptResult {
+  evaluation: CandidateEvaluation;
+  usage: AiUsage;
+}
+
 /**
  * Thrown when the AI evaluator cannot produce a real evaluation (no model configured,
  * provider failure, schema mismatch). Callers must NOT persist anything in that case:
@@ -46,7 +52,7 @@ export class EvaluationUnavailableError extends Error {
 
 export async function evaluateTranscriptWithAi(
   params: EvaluateTranscriptParams
-): Promise<CandidateEvaluation> {
+): Promise<EvaluateTranscriptResult> {
   const model = getAiModel("AI_MODEL_EVALUATOR", "gemini-2.5-pro");
 
   if (!model) {
@@ -103,7 +109,10 @@ Lakukan analisis mendalam terhadap transkrip di atas dan hasilkan objek Candidat
         100
     );
 
-    return evalObj;
+    return {
+      evaluation: evalObj,
+      usage: normalizeAiUsage(result.usage),
+    };
   } catch (err) {
     console.error("AI Evaluator call failed:", err);
     throw new EvaluationUnavailableError(
