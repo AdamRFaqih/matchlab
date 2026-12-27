@@ -58,6 +58,15 @@ interface JobRequisitionFormProps {
   organizationName?: string;
 }
 
+/**
+ * The server returns an absolute URL when NEXT_PUBLIC_APP_URL is set and a relative
+ * path otherwise; only prefix the current origin in the second case.
+ */
+function toAbsoluteUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  return typeof window !== "undefined" ? window.location.origin + url : url;
+}
+
 export function JobRequisitionForm({
   organizationId,
   organizationName,
@@ -228,7 +237,7 @@ export function JobRequisitionForm({
 
   const handleCopyLink = () => {
     if (!savedSuccess) return;
-    const fullUrl = window.location.origin + savedSuccess.shareableUrl;
+    const fullUrl = toAbsoluteUrl(savedSuccess.shareableUrl);
     navigator.clipboard.writeText(fullUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -251,8 +260,7 @@ export function JobRequisitionForm({
           <CardContent className="space-y-4">
             <div className="flex flex-col sm:flex-row gap-2 items-center">
               <div className="flex-1 w-full bg-background border px-3 py-2 rounded-md font-mono text-sm break-all">
-                {typeof window !== "undefined" ? window.location.origin : ""}
-                {savedSuccess.shareableUrl}
+                {toAbsoluteUrl(savedSuccess.shareableUrl)}
               </div>
               <div className="flex gap-2 w-full sm:w-auto">
                 <Button onClick={handleCopyLink} variant="default" className="flex-1 sm:flex-initial">

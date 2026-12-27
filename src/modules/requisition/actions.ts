@@ -7,6 +7,7 @@ import {
   saveJobRequisition,
   toggleJobActive,
   deleteJob,
+  PlanLimitError,
 } from "./service";
 import type {
   CreateJobRequisitionInput,
@@ -76,6 +77,7 @@ export async function toggleJobActiveAction(
     revalidatePath("/jobs");
     return { success: true };
   } catch (error) {
+    if (error instanceof PlanLimitError) return { success: false, error: error.message };
     return {
       success: false,
       error: toActionError(error, "Gagal mengubah status lowongan."),

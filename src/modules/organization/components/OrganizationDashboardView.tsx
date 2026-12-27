@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Building2,
   ShieldCheck,
@@ -15,12 +16,16 @@ import {
   Sparkles,
   Briefcase,
   FileText,
+  Power,
+  Loader2,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { OrganizationDashboardData } from "../types";
 import { cn } from "@/lib/utils";
+import { toggleJobActiveAction } from "@/modules/requisition/actions";
+import { formatDate } from "@/lib/format-date";
 
 interface OrganizationDashboardViewProps {
   data: OrganizationDashboardData;
@@ -28,6 +33,33 @@ interface OrganizationDashboardViewProps {
 
 export function OrganizationDashboardView({ data }: OrganizationDashboardViewProps) {
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const [activeOverrides, setActiveOverrides] = useState<Record<string, boolean>>({});
+  const [toggleErrors, setToggleErrors] = useState<Record<string, string>>({});
+  const [pendingJobId, setPendingJobId] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const router = useRouter();
+
+  const handleToggleActive = (jobId: string, nextActive: boolean) => {
+    setPendingJobId(jobId);
+    setToggleErrors((prev) => {
+      const next = { ...prev };
+      delete next[jobId];
+      return next;
+    });
+    startTransition(async () => {
+      const res = await toggleJobActiveAction(jobId, nextActive);
+      if (res.success) {
+        setActiveOverrides((prev) => ({ ...prev, [jobId]: nextActive }));
+        router.refresh();
+      } else {
+        setToggleErrors((prev) => ({
+          ...prev,
+          [jobId]: res.error || "Gagal mengubah status lowongan.",
+        }));
+      }
+      setPendingJobId(null);
+    });
+  };
 
   const handleCopyLink = (slug: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -164,7 +196,10 @@ export function OrganizationDashboardView({ data }: OrganizationDashboardViewPro
             </div>
           ) : (
             <div className="divide-y">
-              {jobs.map((job) => (
+              {jobs.map((job) => {
+                const isActive = activeOverrides[job.id] ?? job.isActive;
+                const isToggling = pendingJobId === job.id;
+                return (
                 <div
                   key={job.id}
                   className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/10 transition-colors"
@@ -174,7 +209,7 @@ export function OrganizationDashboardView({ data }: OrganizationDashboardViewPro
                       <span className="font-bold text-base text-foreground">
                         {job.title}
                       </span>
-                      {job.isActive ? (
+                      {isActive ? (
                         <Badge variant="outline" className="text-emerald-600 border-emerald-500/30 text-[10px]">
                           Aktif
                         </Badge>
@@ -189,11 +224,7 @@ export function OrganizationDashboardView({ data }: OrganizationDashboardViewPro
                       <span>•</span>
                       <span>
                         Dibuat:{" "}
-                        {new Date(job.createdAt).toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
+                        {formatDate(job.createdAt, "medium")}
                       </span>
                       <span>•</span>
                       <span>{job.maxTurns} giliran wawancara</span>
@@ -217,7 +248,27 @@ export function OrganizationDashboardView({ data }: OrganizationDashboardViewPro
                   </div>
 
                   {/* Actions Area */}
-                  <div className="flex items-center gap-2 self-start md:self-auto">
+                  <div className="flex flex-col items-start md:items-end gap-1.5 self-start md:self-auto">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isToggling}
+                      onClick={() => handleToggleActive(job.id, !isActive)}
+                      className={cn(
+                        "h-8 text-xs gap-1",
+                        isActive ? "text-muted-foreground" : "text-emerald-600"
+                      )}
+                      title={isActive ? "Tutup lowongan dari bursa publik dan form pendaftaran" : "Buka kembali lowongan"}
+                    >
+                      {isToggling ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Power className="w-3 h-3" />
+                      )}
+                      {isActive ? "Nonaktifkan" : "Aktifkan"}
+                    </Button>
+
                     <Button
                       size="sm"
                       variant="outline"
@@ -257,8 +308,15 @@ export function OrganizationDashboardView({ data }: OrganizationDashboardViewPro
                       Leaderboard AI (Flow C)
                     </Link>
                   </div>
+                  {toggleErrors[job.id] && (
+                    <p className="text-xs text-destructive max-w-md md:text-right">
+                      {toggleErrors[job.id]}
+                    </p>
+                  )}
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
