@@ -43,6 +43,10 @@ export const AuditAction = {
   BILLING_PAYMENT_SUCCEEDED: "billing.payment_succeeded",
   BILLING_PAYMENT_FAILED: "billing.payment_failed",
   BILLING_PAYMENT_REFUNDED: "billing.payment_refunded",
+
+  FAKEDOOR_VIEW: "fakedoor.view",
+  FAKEDOOR_CLICK: "fakedoor.click",
+  FAKEDOOR_NOTIFY: "fakedoor.notify",
 } as const;
 
 export type AuditActionValue = (typeof AuditAction)[keyof typeof AuditAction] | (string & {});
