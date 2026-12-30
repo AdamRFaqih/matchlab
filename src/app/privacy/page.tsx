@@ -34,6 +34,7 @@ export default function PrivacyPage() {
               <li><strong>Data Profil Kandidat:</strong> Ringkasan CV, riwayat keahlian (skills), tautan portofolio, dan lamaran pekerjaan yang diajukan.</li>
               <li><strong>Transkrip Wawancara AI:</strong> Percakapan tanya-jawab antara kandidat dan agen wawancara AI selama proses seleksi.</li>
               <li><strong>Data Teknis:</strong> Alamat IP, user-agent peramban, dan log audit keamanan.</li>
+              <li><strong>Minat Fitur:</strong> Selama uji coba, klik pada tombol fitur atau paket yang belum tersedia (mis. tombol pembelian paket) dicatat untuk mengukur minat. Tidak ada data pembayaran yang dikumpulkan.</li>
             </ul>
           </section>
 

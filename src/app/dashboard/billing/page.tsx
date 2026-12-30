@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { getQuotaSummary } from "@/lib/billing/quota";
 import { getSnapClientConfig, isMidtransConfigured } from "@/lib/billing/midtrans";
 import { refreshInvoiceFromMidtrans } from "@/lib/billing/service";
+import { isBillingFakeDoorEnabled } from "@/lib/billing/fakedoor";
+import { AuditAction, recordAudit } from "@/lib/audit";
 import { BillingDashboardView } from "@/modules/billing/components/BillingDashboardView";
 
 export const metadata: Metadata = {
@@ -29,6 +31,20 @@ export default async function BillingPage(props: {
     select: { name: true },
   });
 
+  // Fake-door test: log the page view so clicks have a denominator.
+  const fakeDoor = isBillingFakeDoorEnabled();
+  if (fakeDoor) {
+    await recordAudit({
+      action: AuditAction.FAKEDOOR_VIEW,
+      actorId: ctx.user.id,
+      actorEmail: ctx.user.email,
+      organizationId: ctx.organizationId,
+      targetType: "fake_door",
+      targetId: "billing",
+      metadata: { page: "billing", fromPricing: searchParams.plan ?? null, currentPlan: quota?.planTier ?? "FREE" },
+    });
+  }
+
   const invoices = await db.invoice.findMany({
     where: { organizationId: ctx.organizationId },
     orderBy: { createdAt: "desc" },
@@ -53,6 +69,7 @@ export default async function BillingPage(props: {
       }
       invoices={invoices}
       midtransReady={isMidtransConfigured()}
+      fakeDoor={fakeDoor}
       snapConfig={getSnapClientConfig()}
       highlightTier={searchParams.plan}
       orderStatusResult={orderStatusResult}

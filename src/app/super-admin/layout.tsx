@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Shield, LayoutDashboard, CreditCard, ScrollText, ArrowLeft } from "lucide-react";
+import { Shield, LayoutDashboard, CreditCard, ScrollText, ArrowLeft, DoorOpen } from "lucide-react";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { UserMenu } from "@/components/auth/UserMenu";
 
@@ -46,6 +46,13 @@ export default async function SuperAdminLayout({
               >
                 <ScrollText className="w-3.5 h-3.5" />
                 Audit Log
+              </Link>
+              <Link
+                href="/super-admin/fake-door"
+                className="text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5"
+              >
+                <DoorOpen className="w-3.5 h-3.5" />
+                Fake Door
               </Link>
             </nav>
           </div>

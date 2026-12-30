@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   XCircle,
   PackagePlus,
+  BellRing,
+  X,
 } from "lucide-react";
 import type { PlanTier, InvoiceStatus } from "@prisma/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
@@ -21,7 +23,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PLANS, PLAN_ORDER, TOPUP, formatIdr } from "@/lib/billing/plans";
 import type { QuotaSummary } from "@/lib/billing/quota";
-import { checkoutPlanAction, checkoutTopUpAction } from "../actions";
+import { checkoutPlanAction, checkoutTopUpAction, trackFakeDoorAction } from "../actions";
+import { FAKE_DOOR_LABELS, type FakeDoorId } from "../fakedoor";
 import { formatDate, formatDateTime } from "@/lib/format-date";
 
 interface InvoiceItem {
@@ -41,6 +44,8 @@ interface BillingDashboardViewProps {
   quota: QuotaSummary;
   invoices: InvoiceItem[];
   midtransReady: boolean;
+  /** Fake-door test: buttons stay clickable, a click is logged and explained (no payment). */
+  fakeDoor?: boolean;
   highlightTier?: string;
   orderStatusResult?: InvoiceStatus | null;
   /** When set, checkout opens the embedded Midtrans Snap popup instead of redirecting. */
@@ -84,6 +89,7 @@ export function BillingDashboardView({
   quota,
   invoices,
   midtransReady,
+  fakeDoor = false,
   highlightTier,
   orderStatusResult,
   snapConfig,
@@ -91,6 +97,9 @@ export function BillingDashboardView({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fakeDoorOpen, setFakeDoorOpen] = useState<FakeDoorId | null>(null);
+  const [fakeDoorNotified, setFakeDoorNotified] = useState(false);
+  const canBuy = midtransReady || fakeDoor;
 
   // Preload snap.js so the popup opens instantly on click.
   useEffect(() => {
@@ -128,6 +137,13 @@ export function BillingDashboardView({
 
   const handleCheckout = (tier: PlanTier | "TOPUP") => {
     setErrorMessage(null);
+    if (fakeDoor) {
+      const door: FakeDoorId = tier === "TOPUP" ? "topup" : tier === "SME_PRO" ? "plan.SME_PRO" : "plan.PAY_PER_OPREC";
+      setFakeDoorNotified(false);
+      setFakeDoorOpen(door);
+      void trackFakeDoorAction(door, "click");
+      return;
+    }
     startTransition(async () => {
       const res = tier === "TOPUP" ? await checkoutTopUpAction() : await checkoutPlanAction(tier);
       if (!res.success) {
@@ -198,7 +214,7 @@ export function BillingDashboardView({
         </div>
       )}
 
-      {!midtransReady && (
+      {!midtransReady && !fakeDoor && (
         <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
           <div>
@@ -306,7 +322,7 @@ export function BillingDashboardView({
                 <CardFooter className="pt-2">
                   <Button
                     onClick={() => handleCheckout(plan.tier)}
-                    disabled={isPending || !midtransReady}
+                    disabled={isPending || !canBuy}
                     className="w-full gap-2 text-xs"
                   >
                     {isPending ? (
@@ -347,7 +363,7 @@ export function BillingDashboardView({
             <Button
               variant="outline"
               onClick={() => handleCheckout("TOPUP")}
-              disabled={isPending || !midtransReady || !canTopUp}
+              disabled={isPending || !canBuy || !canTopUp}
               className="gap-2 text-xs shrink-0"
             >
               {isPending ? (
@@ -429,6 +445,76 @@ export function BillingDashboardView({
           )}
         </CardContent>
       </Card>
+
+      {fakeDoorOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fake-door-title"
+          onClick={() => setFakeDoorOpen(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border bg-background p-6 shadow-lg space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-5 h-5 text-primary shrink-0" />
+                <h2 id="fake-door-title" className="text-base font-bold">
+                  Pembayaran belum dibuka
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFakeDoorOpen(null)}
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {fakeDoorNotified ? (
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Terima kasih! Kami akan mengabari Anda lewat email akun ini saat pembayaran{" "}
+                <span className="font-semibold text-foreground">{FAKE_DOOR_LABELS[fakeDoorOpen]}</span> dibuka.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Terima kasih atas minat Anda pada{" "}
+                <span className="font-semibold text-foreground">{FAKE_DOOR_LABELS[fakeDoorOpen]}</span>.
+                MatchLab sedang dalam uji coba MVP, jadi pembayaran belum tersedia dan{" "}
+                <span className="font-semibold text-foreground">tidak ada biaya yang ditagihkan</span>.
+                Klik Anda kami catat untuk mengukur minat terhadap paket ini.
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              {fakeDoorNotified ? (
+                <Button size="sm" onClick={() => setFakeDoorOpen(null)} className="text-xs">
+                  Tutup
+                </Button>
+              ) : (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setFakeDoorOpen(null)} className="text-xs">
+                    Nanti saja
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="text-xs gap-1.5"
+                    onClick={() => {
+                      void trackFakeDoorAction(fakeDoorOpen, "notify");
+                      setFakeDoorNotified(true);
+                    }}
+                  >
+                    <BellRing className="w-3.5 h-3.5" />
+                    Ya, kabari saya
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
