@@ -3,8 +3,9 @@
  *
  * Opsi 1 — keputusan Shortlist/Reject yang sudah ada di aplikasi vs rekomendasi AI. Bila lowongan milik tim,
  *          keputusan dibuat oleh tim pengembang: laporkan dengan catatan itu.
- * Opsi 2 — rekruter peserta menyusun top-3 dari transkrip buta (tanpa nama & skor), lewat form 5 menit. Mereka
- *          menilai lowongan yang disiapkan tim sebagai penilai independen (bukan pemilik lowongan).
+ * Opsi 2 — rekruter peserta menyusun top-3 dari transkrip buta (tanpa nama & skor) untuk SETIAP lowongan tim,
+ *          langsung di Form A (bagian "Peringkat buta"), sebagai penilai independen (bukan pemilik lowongan).
+ *          Form peringkat terpisah tetap bisa dipakai bila ada rekruter yang sudah mengisi Form A.
  * Opsi 3 — cadangan: panel internal tim menyusun top-3 dari transkrip buta yang sama, lewat form yang sama.
  *
  * Alur:
@@ -13,9 +14,13 @@
  *   2. Unggah h3-export.json ke Google Drive Anda (JANGAN dibagikan: berisi kunci peringkat AI).
  *   3. script.google.com → New project → tempel file ini → Run `createBlindRankingKit`.
  *      Log berisi link form, link spreadsheet (rahasia tim), dan tab "Link per lowongan".
- *   4. Kirim ke tiap rekruter peserta: link form (umum, atau yang sudah terisi lowongannya di tab "Link per lowongan").
- *      Panel internal memakai link form yang sama, memilih peran "Panel internal".
- *   5. Setelah jawaban masuk: Run `scoreBlindRankings` → tab "Hasil H3" berisi ringkasan opsi 1, 2, 3.
+ *   4. Isi H3_CONFIG.formA dengan link edit Form A (atau biarkan kosong: dipakai Form A terbaru di Drive Anda),
+ *      lalu Run `addBlindReviewToFormA`. Form A mendapat satu bagian per lowongan (link transkrip buta + top-3),
+ *      disisipkan sebelum "Bagian 2", sehingga rekruter menilai sebelum ditanya soal AI.
+ *      Jalankan SEBELUM Form A dikirim; bila Form A sudah punya jawaban, bagian lama tidak dihapus.
+ *   5. Panel internal (cadangan) memakai form peringkat terpisah dari langkah 3, memilih peran "Panel internal".
+ *   6. Setelah jawaban masuk: Run `scoreBlindRankings` → tab "Hasil H3" berisi ringkasan opsi 1, 2, 3
+ *      (opsi 2 menggabungkan jawaban Form A dan form peringkat terpisah).
  *      Untuk memperbarui opsi 1 dengan keputusan terbaru: ekspor ulang, unggah, Run `refreshDecisions`.
  *
  * Label A, B, C diambil dari ekspor saat kit dibuat dan disimpan di tab "Kunci". Jangan membuat kit baru
@@ -24,6 +29,9 @@
 
 const H3_CONFIG = {
   exportFileName: 'h3-export.json',
+  // Link edit (atau id) Form A. Kosong = Form A terbaru di Drive dengan judul di bawah.
+  formA: '',
+  formATitle: 'MatchLab — Form A: Rekruter (uji coba MVP)',
   folderName: 'MatchLab — Uji MVP',
   minCandidates: 3,
   aiRecommendedMinScore: 60,
@@ -32,6 +40,10 @@ const H3_CONFIG = {
 
 const ROLE_OWNER = 'Rekruter peserta (penilai independen)';
 const ROLE_PANEL = 'Panel internal tim MatchLab';
+const FORM_A_ORG_TITLE = 'Nama organisasi Anda di MatchLab';
+const FORM_A_BEFORE_SECTION = 'Bagian 2 — Setelah mencoba MatchLab';
+const FORM_A_BLIND_INTRO = 'Peringkat buta kandidat (T3)';
+const FORM_A_OLD_T3_PREFIX = 'T3. ';
 
 /* ------------------------------------------------------------------------------------------ */
 
@@ -119,6 +131,68 @@ function createBlindRankingKit() {
   linkRows.forEach((r) => Logger.log(r[0] + ' ' + r[2] + ' — ' + r[1] + ' → ' + r[5]));
 }
 
+/**
+ * Adds the blind review to Form A: an intro section, then one section per job with the blind transcript link,
+ * top-3 picks and an optional reason. Uses the transcripts and labels of the kit made by createBlindRankingKit.
+ */
+function addBlindReviewToFormA() {
+  const ss = openSheet_();
+  const form = openFormA_();
+  const hasResponses = form.getResponses().length > 0;
+
+  const links = ss.getSheetByName('Link per lowongan').getDataRange().getValues().slice(1)
+    .map(([jobKey, org, title, n, transcriptUrl]) => ({ jobKey, org, title, n, transcriptUrl }));
+  const letters = {};
+  ss.getSheetByName('Kunci').getDataRange().getValues().slice(1).forEach(([jobKey, label]) => {
+    (letters[jobKey] = letters[jobKey] || []).push('Kandidat ' + label);
+  });
+  Object.keys(letters).forEach((jk) => letters[jk].sort());
+
+  // Bagian peringkat buta yang sudah ada (run sebelumnya) dan pertanyaan T3 lama.
+  const existing = form.getItems().filter((it) => isBlindItemTitle_(it.getTitle()));
+  const oldT3 = form.getItems().filter((it) => String(it.getTitle()).indexOf(FORM_A_OLD_T3_PREFIX) === 0);
+  if (hasResponses && existing.length) {
+    throw new Error('Form A sudah punya jawaban dan sudah berisi bagian peringkat buta. Tidak diubah, agar jawaban tidak hilang.');
+  }
+  existing.forEach((it) => form.deleteItem(it));
+  oldT3.forEach((it) => {
+    if (hasResponses) {
+      it.setHelpText('Tidak dipakai lagi: gunakan bagian "' + FORM_A_BLIND_INTRO + '".');
+      if (it.getType() === FormApp.ItemType.PARAGRAPH_TEXT) it.asParagraphTextItem().setRequired(false);
+    } else {
+      form.deleteItem(it);
+    }
+  });
+
+  const anchor = form.getItems().find((it) => it.getTitle() === FORM_A_BEFORE_SECTION);
+  if (!anchor) throw new Error('Bagian "' + FORM_A_BEFORE_SECTION + '" tidak ditemukan di Form A.');
+  const insertAt = anchor.getIndex();
+
+  const added = [];
+  added.push(form.addPageBreakItem().setTitle(FORM_A_BLIND_INTRO).setHelpText(
+    'Anda menilai ' + links.length + ' lowongan yang disiapkan tim MatchLab, sebagai penilai independen. ' +
+      'Untuk setiap lowongan: buka transkrip buta (nama dan skor AI disembunyikan, urutan diacak), baca semua kandidat, ' +
+      'lalu pilih 3 terbaik menurut Anda sendiri, berurutan. Satu kandidat hanya boleh dipilih sekali. ' +
+      'Jangan membuka leaderboard MatchLab untuk lowongan ini. Estimasi 10–15 menit per lowongan.'));
+  links.forEach((job, i) => {
+    const choices = letters[job.jobKey] || [];
+    added.push(form.addPageBreakItem()
+      .setTitle('[' + job.jobKey + '] ' + job.title + ' (' + job.org + ') — lowongan ' + (i + 1) + ' dari ' + links.length)
+      .setHelpText('1. Buka transkrip buta: ' + job.transcriptUrl + '\n2. Baca semua ' + job.n + ' kandidat.\n3. Pilih 3 kandidat terbaik, berurutan.'));
+    [1, 2, 3].forEach((rank) => {
+      added.push(form.addListItem().setTitle('[' + job.jobKey + '] Peringkat ' + rank).setChoiceValues(choices).setRequired(true));
+    });
+    added.push(form.addParagraphTextItem().setTitle('[' + job.jobKey + '] Alasan singkat pilihan Anda (opsional)'));
+  });
+  added.forEach((it, i) => form.moveItem(it.getIndex(), insertAt + i));
+
+  PropertiesService.getScriptProperties().setProperty('FORM_A_ID', form.getId());
+  Logger.log('Form A diperbarui: ' + links.length + ' lowongan, ' + added.length + ' item, disisipkan sebelum "' + FORM_A_BEFORE_SECTION + '".');
+  if (oldT3.length) Logger.log(hasResponses ? 'Pertanyaan T3 lama dibiarkan (Form A sudah punya jawaban), kini opsional.' : 'Pertanyaan T3 lama dihapus.');
+  Logger.log('Form A (isi) : ' + form.getPublishedUrl());
+  Logger.log('Form A (edit): ' + form.getEditUrl());
+}
+
 /** Rewrites the "Keputusan (opsi 1)" tab from a fresh h3-export.json, without touching forms or labels. */
 function refreshDecisions() {
   writeDecisions_(openSheet_(), readExport_());
@@ -153,8 +227,13 @@ function scoreBlindRankings() {
     const jobKey = String(r[cJob]).split(' — ')[0].trim();
     const picks = [1, 2, 3].map((k) => r[col('[' + jobKey + '] Peringkat ' + k)]).filter(Boolean);
     latest[jobKey + '|' + r[cRole] + '|' + String(r[cName]).trim().toLowerCase()] = {
-      jobKey, role: r[cRole], name: r[cName], picks,
+      jobKey, role: r[cRole], name: r[cName], picks, source: 'Form peringkat',
     };
+  });
+
+  // Jawaban peringkat buta di Form A (rekruter peserta; penilai = nama organisasi).
+  formAResponses_().forEach((x) => {
+    latest[x.jobKey + '|' + x.role + '|' + String(x.name).trim().toLowerCase()] = x;
   });
 
   const detail = Object.values(latest).map((x) => {
@@ -221,8 +300,8 @@ function scoreBlindRankings() {
 
   const det = ss.getSheetByName('Detail penilai') || ss.insertSheet('Detail penilai');
   det.clear();
-  writeTable_(det, ['jobKey', 'Peran', 'Nama', 'Pilihan (1, 2, 3)', 'AI top-3', 'Overlap', 'Peringkat 1 sama', 'Valid'],
-    detail.map((x) => [x.jobKey, x.role, x.name, x.picks.join(', '), (aiTop[x.jobKey] || []).join(', '), x.overlap, x.first ? 'Ya' : 'Tidak', x.valid ? 'Ya' : 'Tidak']));
+  writeTable_(det, ['jobKey', 'Peran', 'Nama', 'Sumber', 'Pilihan (1, 2, 3)', 'AI top-3', 'Overlap', 'Peringkat 1 sama', 'Valid'],
+    detail.map((x) => [x.jobKey, x.role, x.name, x.source || 'Form peringkat', x.picks.join(', '), (aiTop[x.jobKey] || []).join(', '), x.overlap, x.first ? 'Ya' : 'Tidak', x.valid ? 'Ya' : 'Tidak']));
 
   Logger.log('Hasil ditulis ke tab "Hasil H3" dan "Detail penilai": ' + ss.getUrl());
 }
@@ -240,6 +319,51 @@ function readExport_() {
   }
   if (!newest) throw new Error('File ' + H3_CONFIG.exportFileName + ' tidak ditemukan di Google Drive.');
   return JSON.parse(newest.getBlob().getDataAsString('UTF-8'));
+}
+
+function isBlindItemTitle_(title) {
+  return title === FORM_A_BLIND_INTRO || /^\[J\d+\] /.test(String(title));
+}
+
+function openFormA_() {
+  const ref = String(H3_CONFIG.formA || '').trim();
+  if (ref) return ref.indexOf('http') === 0 ? FormApp.openByUrl(ref) : FormApp.openById(ref);
+  const files = DriveApp.getFilesByName(H3_CONFIG.formATitle);
+  let newest = null;
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.getMimeType() !== MimeType.GOOGLE_FORMS) continue;
+    if (!newest || f.getDateCreated() > newest.getDateCreated()) newest = f;
+  }
+  if (!newest) throw new Error('Form A tidak ditemukan. Isi H3_CONFIG.formA dengan link edit Form A.');
+  return FormApp.openById(newest.getId());
+}
+
+/** Blind picks from Form A responses: one entry per (response, job), rater = the organization name. */
+function formAResponses_() {
+  const id = PropertiesService.getScriptProperties().getProperty('FORM_A_ID');
+  if (!id) return [];
+  const out = [];
+  FormApp.openById(id).getResponses().forEach((resp) => {
+    let org = '';
+    const picks = {};
+    resp.getItemResponses().forEach((ir) => {
+      const title = ir.getItem().getTitle();
+      if (title === FORM_A_ORG_TITLE) org = String(ir.getResponse() || '');
+      const m = /^\[(J\d+)\] Peringkat ([123])$/.exec(title);
+      if (m && ir.getResponse()) (picks[m[1]] = picks[m[1]] || [])[Number(m[2]) - 1] = ir.getResponse();
+    });
+    Object.keys(picks).forEach((jobKey) => {
+      out.push({
+        jobKey,
+        role: ROLE_OWNER,
+        name: org || resp.getRespondentEmail() || resp.getId(),
+        picks: picks[jobKey].filter(Boolean),
+        source: 'Form A',
+      });
+    });
+  });
+  return out;
 }
 
 function openSheet_() {

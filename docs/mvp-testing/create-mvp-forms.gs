@@ -141,9 +141,9 @@ function buildFormA() {
   form.setDescription(
     'Terima kasih bersedia membantu. Form ini untuk riset produk MatchLab, platform wawancara awal berbasis AI ' +
       'untuk organisasi tanpa divisi HR. Jawaban dipakai secara anonim untuk penelitian dan tidak dibagikan ke pihak lain. ' +
-      'Estimasi 12 menit.\n\n' +
+      'Estimasi 12 menit, ditambah 10–15 menit per lowongan di bagian peringkat buta.\n\n' +
       'Bagian 1 menanyakan cara Anda merekrut SEBELUM memakai MatchLab: isi sebelum tugas T1. ' +
-      'Bagian 2–4 diisi setelah tugas T1–T4 selesai. Bila Anda masuk dengan akun Google, isian tersimpan otomatis ' +
+      'Bagian peringkat buta (T3) dan Bagian 2–4 diisi setelah tugas T1, T2, dan T4. Bila Anda masuk dengan akun Google, isian tersimpan otomatis ' +
       'sehingga form bisa ditutup dan dilanjutkan nanti.'
   );
   form.setProgressBar(true);
@@ -190,8 +190,8 @@ function buildFormA() {
     'Dalam jam. Kosongkan bila Anda belum punya kandidat sendiri.', { required: false });
   choice(form, 'A13. MatchLab belum menerima unggahan CV (PDF/DOCX); kandidat menulis ringkasan dan diwawancarai AI. Bagaimana pengaruhnya bagi Anda?',
     ['Tidak masalah', 'Mengganggu tapi tetap mau pakai', 'Tidak akan pakai tanpa unggah CV']);
-  longText(form, 'T3. Tiga kandidat terbaik menurut Anda, berurutan, SEBELUM melihat leaderboard AI',
-    'Opsional. Bila belum sempat, tim akan mengirim form peringkat buta terpisah (5 menit).');
+  // T3 (peringkat buta) ditambahkan sebelum Bagian 2 oleh addBlindReviewToFormA di create-h3-blind-ranking.gs,
+  // setelah transkrip kandidat tersedia.
   scale(form, 'A14. Seberapa percaya Anda pada skor dan ringkasan evaluasi AI untuk mengambil keputusan shortlist?',
     1, 5, 'Tidak percaya', 'Sangat percaya');
   scale(form, 'A15. Seberapa sesuai peringkat AI dengan penilaian Anda sendiri atas transkrip?',
@@ -400,11 +400,11 @@ function buildRecruiterGuide(formAUrl) {
     'Kandidat butuh ± 20 menit. T3–T4 dilakukan setelah minimal 3 kandidat selesai, boleh di hari lain.',
   ], true);
 
-  h3(body, 'T3 — Nilai kandidat tanpa melihat AI (± 10 menit)');
+  h3(body, 'T3 — Nilai kandidat tanpa melihat AI (10–15 menit per lowongan, di Form A)');
   list(body, [
-    'Pengamat memberi transkrip wawancara kandidat **tanpa skor AI**.',
-    'Tulis 3 kandidat terbaik menurut Anda, berurutan. Jawaban ini juga ditanyakan di Form A.',
-    'Setelah itu baru buka **Leaderboard Posisi Ini**.',
+    'Buka Form A. Bagian **Peringkat buta kandidat (T3)** berisi link transkrip wawancara tiap lowongan uji, **tanpa nama dan skor AI**.',
+    'Baca semua kandidat, lalu pilih 3 terbaik menurut Anda, berurutan, untuk setiap lowongan.',
+    'Jangan membuka leaderboard lowongan tersebut sebelum Form A terkirim.',
   ], true);
 
   h3(body, 'T4 — Putuskan dan isi Form A (± 15 menit)');
